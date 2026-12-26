@@ -1,5 +1,6 @@
 // The local viewer server: serves the page, stores uploads, tells pages when files change, and relays requests from
 // Claude Code (server/mcp.mjs, server/hook.mjs) to the open page. Listens on this computer only.
+import { photoStudio } from './photo.mjs';
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { execFile } from 'child_process'; import { promisify } from 'util'; import { fileURLToPath } from 'url'; import { randomUUID } from 'crypto';
 import { sheetGeometry } from './pdf.mjs';
 
@@ -102,13 +103,16 @@ async function command(cmd, args) {
 
 const body = async (q, max = 40e6) => { const a = []; let n = 0; for await (const c of q) { n += c.length; if (n > max) throw Object.assign(new Error('too large'), { code: 413 }); a.push(c); } try { return JSON.parse(Buffer.concat(a).toString() || '{}'); } catch { throw Object.assign(new Error('bad JSON'), { code: 400 }); } };
 const API = {
-  'GET /api/houses': () => list(), 'GET /api/house': (_, u) => houseInfo(u.searchParams.get('id')), 'GET /api/version': () => ({ app: 'house-modeler', version }), 'GET /api/context': () => ({ text: contextText() }),
+  'GET /api/photo': () => ({ ready: photo.ready() }), 'GET /api/houses': () => list(), 'GET /api/house': (_, u) => houseInfo(u.searchParams.get('id')), 'GET /api/version': () => ({ app: 'house-modeler', version }), 'GET /api/context': () => ({ text: contextText() }),
   'POST /api/houses': async q => create((await body(q)).title), 'POST /api/upload': upload, 'POST /api/sheet': async q => saveSheet(await body(q)), 'POST /api/note': async q => saveNote(await body(q)), 'POST /api/decide': async q => decide(await body(q)), 'POST /api/rename': async q => renameFile(await body(q)), 'POST /api/rotate': async q => rotateSheet(await body(q)),
   'POST /api/state': async (q, u) => { const id = u.searchParams.get('client'), c = clients.get(id), s = await body(q); if (c) { c.state = s; if (s.focused || !clients.has(active)) active = id; } return {}; },
   'POST /api/reply': async (q, u) => { pending.get(u.searchParams.get('id'))?.(await body(q)); return {}; },
   'POST /api/command': async q => { const { cmd, args } = await body(q); return command(cmd, args || {}); },
   'POST /api/geometry': async q => { const b = await body(q), d = dirOf(b.house), f = path.join(d, 'reference', path.basename(b.file || '')); if (!fs.existsSync(f)) throw Object.assign(new Error(`no file "${b.file}" in houses/${b.house}/reference`), { code: 404 }); return sheetGeometry(f, { ...b, sheet: readJson(path.join(d, 'sheets.json'), {})[`${path.basename(f)}#${b.page || 1}`] }); },
 };
+// photo quality: the scene and the pictures are too big for JSON
+const photo = photoStudio(root), raw = async (q, max) => { const a = []; let n = 0; for await (const c of q) { n += c.length; if (n > max) throw Object.assign(new Error('too large'), { code: 413 }); a.push(c); } return Buffer.concat(a); };
+process.on('exit', () => photo.stop());
 const server = http.createServer(async (q, r) => {
   const json = (code, o) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
   try {
@@ -119,12 +123,14 @@ const server = http.createServer(async (q, r) => {
       const id = u.searchParams.get('client') || randomUUID(); r.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); const c = { res: r, state: null }; clients.set(id, c); if (!clients.has(active)) active = id; send(c, { t: 'hello', version });
       const k = setInterval(() => r.write(': ping\n\n'), 25000); q.on('close', () => { clearInterval(k); if (clients.get(id) === c) clients.delete(id); if (!clients.has(active)) active = [...clients.keys()].pop() || null; }); return;
     }
+    if (q.method === 'POST' && p === '/api/photo/scene') return json(200, await photo.load(JSON.parse(decodeURIComponent(q.headers['x-scene'])), await raw(q, 1e9)));
+    if (q.method === 'POST' && p === '/api/photo/view') { const [info, img] = await photo.view(await body(q)); r.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': img.length, 'cache-control': 'no-store', 'x-info': JSON.stringify(info) }); return r.end(img); }
     const h = API[`${q.method} ${p}`]; if (h) return json(200, await h(q, u)); if (q.method !== 'GET') return json(404, { error: 'not found' });
     let f = p === '/' ? '/app/index.html' : p.replace(/^\/v\/\d+\//, '/'); const m = MOUNTS.find(([a]) => f.startsWith(a)); if (!m) return json(404, { error: 'not found' });
     const base = path.join(root, m[1]), full = path.resolve(base, f.slice(m[0].length)); if (!full.startsWith(base + path.sep) || /[/\\]\./.test(full.slice(base.length))) return json(404, { error: 'not found' });
     const st = await fs.promises.stat(full).catch(() => null); if (!st?.isFile()) return json(404, { error: 'not found' });
     r.writeHead(200, { 'content-type': MIME[path.extname(full).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); fs.createReadStream(full).pipe(r);
-  } catch (e) { if (!e.code || typeof e.code !== 'number') console.error(e); if (!r.headersSent) json(typeof e.code === 'number' ? e.code : 500, { error: e.message }); else r.end(); }
+  } catch (e) { if (q.destroyed && !q.complete) return; if (!e.code || typeof e.code !== 'number') console.error(e); if (!r.headersSent) json(typeof e.code === 'number' ? e.code : 500, { error: e.message }); else r.end(); }
 });
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is in use. If the viewer is already running, just open http://localhost:${PORT}` : e); process.exit(1); });
 server.listen(PORT, '127.0.0.1', () => console.log(`House modeler: http://localhost:${PORT}`));

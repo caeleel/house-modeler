@@ -34,6 +34,7 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 - **Walk**: move with WASD or the arrow keys. E opens doors, F flips back to the last choice you compared.
 - **Overview**: the house from outside with the roof off.
 - **Time and Month** move the sun.
+- **Photo** (P) traces real light whenever you stand still: soft shadows, reflections, true mirrors. It needs a Mac with Apple silicon and one setup step, `npm run setup:photo`, which downloads Intel's [Open Image Denoise](https://www.openimagedenoise.org) and builds the renderer.
 - **Choices** in the corner compare alternatives. × keeps the one showing and puts the choice away.
 
 ![The sample cabin from above with the roof off](docs/overview.jpg)
@@ -46,6 +47,7 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 | `kit/` | The building pieces: walls, windows, doors, roofs, stairs, trees, materials |
 | `app/` | The page |
 | `server/` | The local server and Claude's tools |
+| `render/` | The Photo renderer, in Swift and Metal |
 
 Git ignores every house except the sample, so your plans and photos do not end up in this repo. To keep a history of a house, run `git init` inside its own folder. The server only listens on your own computer, but files Claude looks at are sent to Anthropic as part of your conversation.
 
