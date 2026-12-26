@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>House modeler</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 8l6-5 6 5v6H2z' fill='%23384a3f'/></svg>">
+<script type="importmap">{ "imports": { "three": "/lib/three/three.module.js", "three/addons/": "/lib/three/addons/" } }</script>
+<link rel="stylesheet" href="/app/style.css">
+</head>
+<body>
+<main id="home" hidden>
+  <h1>Houses</h1>
+  <form id="new"><input id="newname" placeholder="Name a new house" aria-label="Name a new house" maxlength="80" autocomplete="off"><button class="primary">Create</button></form>
+  <ul id="list"></ul>
+</main>
+<div id="work" hidden>
+  <header>
+    <button id="back">Houses</button><strong id="title"></strong>
+    <nav id="tabs" role="tablist"><button role="tab" data-mode="sheets">Plans</button><button role="tab" data-mode="walk">Walk</button><button role="tab" data-mode="overview">Overview</button></nav>
+    <span id="status" role="status"></span>
+  </header>
+  <aside id="side"><div id="files"></div><button id="add">Add plans, photos or 3D files</button><input id="file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.3dm,.obj,.stl,.ply,.glb,.dae,.fbx,.3ds,.dwg,.dxf,.skp,.step,.stp,.iges,.igs,.ifc,.rvt" hidden><section id="notes" hidden></section><section id="next"></section></aside>
+  <section id="stage">
+    <canvas id="sheet" hidden></canvas><canvas id="view" hidden></canvas><canvas id="cad" hidden></canvas><canvas id="ink"></canvas>
+    <div id="empty" hidden><h2>Add your plans to start</h2><p>Drop PDFs, photos and 3D files anywhere on this page.</p><button class="primary" id="add2">Choose files</button></div>
+    <div id="kept" hidden><h2></h2><p>This kind of file cannot be shown here. It is kept with the house for the record.</p><a class="btn" download>Download</a></div>
+    <div id="error" role="alert" hidden></div>
+    <div id="tools">
+      <div class="grp" id="gsheet"><button id="addnote" aria-pressed="false">Add note</button><button id="scale">Set scale</button><label><input type="checkbox" id="over"> Show model</label><button id="pprev" aria-label="Previous page">‹</button><span id="pno"></span><button id="pnext" aria-label="Next page">›</button><button id="rotate">Rotate</button><button id="fit">Fit</button></div>
+      <div class="grp" id="gcad"><span id="cadinfo"></span><button id="cadtop">From above</button><button id="cadfit">Fit</button></div>
+      <div class="grp" id="gwalk"><select id="goto" aria-label="Go to"></select></div>
+      <div class="grp" id="gover"><label><input type="checkbox" id="roof"> Roof</label><select id="upto" aria-label="Show levels up to"></select></div>
+      <div class="grp" id="gsun"><label>Time <input type="range" id="hour" min="5" max="21" step="0.25"><output id="hourv"></output></label><label>Month <input type="range" id="day" min="0" max="11" step="1"><output id="dayv"></output></label></div>
+      <div class="grp" id="gdraw"><button id="draw" aria-pressed="false">Draw</button><button id="clear" hidden>Clear drawing</button></div>
+    </div>
+    <form id="ask" hidden><label for="len">How long is that line in real life?</label><div><input id="len" placeholder="24' 6&quot; or 7.5 m" autocomplete="off"><button class="primary">Set scale</button><button type="button" id="askx">Cancel</button></div><p id="asknote"></p></form>
+    <form id="edit" hidden><textarea id="etext" rows="3" maxlength="2000" placeholder="What should Claude know about this spot?" aria-label="Note text"></textarea><div><button class="primary">Save</button><button type="button" id="ecancel">Cancel</button><button type="button" id="edel">Delete</button></div></form>
+    <div id="options"></div><div id="selbar" hidden></div>
+  </section>
+</div>
+<script type="module" src="/app/main.js"></script>
+</body>
+</html>

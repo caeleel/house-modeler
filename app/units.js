@@ -1,0 +1,11 @@
+// "24' 6 1/2"", "24-6", "24.5", "24 ft 6 in", "7.5 m", "300cm" -> feet, or null
+export function parseLength(t) {
+  t = String(t).trim().toLowerCase().replace(/[’′]/g, "'").replace(/[”″]|''/g, '"').replace(/feet|foot|ft\.?/g, "'").replace(/inches|inch|in\.?/g, '"');
+  const metric = t.match(/^(\d*\.?\d+)\s*(mm|cm|m)$/); if (metric) return metric[1] * { mm: .001, cm: .01, m: 1 }[metric[2]] / .3048 || null;
+  const N = '(\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d*\\.?\\d+)', num = s => s === undefined ? 0 : s.trim().split(/\s+/).reduce((a, p) => a + (p.includes('/') ? p.split('/')[0] / p.split('/')[1] : +p), 0);
+  const m = t.match(new RegExp(`^${N}\\s*'\\s*-?\\s*(?:${N}\\s*"?)?$`)) || t.match(new RegExp(`^(\\d+)\\s*-\\s*${N}\\s*"?$`)); if (m) return num(m[1]) + num(m[2]) / 12 || null;
+  const i = t.match(new RegExp(`^${N}\\s*"$`)); if (i) return num(i[1]) / 12 || null; return /^\d*\.?\d+$/.test(t) && +t > 0 ? +t : null;
+}
+export const feet = v => { const s = Math.round(Math.abs(v) * 24) / 2, f = Math.floor(s / 12), i = s - f * 12; return `${v < 0 ? '-' : ''}${f}'-${Math.floor(i)}${i % 1 ? ' 1/2' : ''}"`; };
+// a file in Plans: the user's are in reference/, the pictures Claude made are listed as working/<name>
+export const fileUrl = (house, f) => `/houses/${house}/${f.startsWith('working/') ? 'working' : 'reference'}/${encodeURIComponent(f.replace(/^working\//, ''))}`;

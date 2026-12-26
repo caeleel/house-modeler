@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+.viewer/
+.claude/settings.local.json
+.*.tmp
+
+# each house is its own repo inside houses/; only the sample belongs to the tool
+/houses/*
+!/houses/sample/

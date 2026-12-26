@@ -1,0 +1,130 @@
+// The local viewer server: serves the page, stores uploads, tells pages when files change, and relays requests from
+// Claude Code (server/mcp.mjs, server/hook.mjs) to the open page. Listens on this computer only.
+import http from 'http'; import fs from 'fs'; import path from 'path'; import { execFile } from 'child_process'; import { promisify } from 'util'; import { fileURLToPath } from 'url'; import { randomUUID } from 'crypto';
+import { sheetGeometry } from './pdf.mjs';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), HOUSES = path.join(root, 'houses'), PORT = +(process.env.PORT || 5180), run = promisify(execFile);
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf' };
+const MOUNTS = [['/lib/three/addons/', 'node_modules/three/examples/jsm'], ['/lib/three/', 'node_modules/three/build'], ['/lib/pdfjs/', 'node_modules/pdfjs-dist'], ['/lib/rhino3dm/', 'node_modules/rhino3dm'], ['/app/', 'app'], ['/kit/', 'kit'], ['/houses/', 'houses']];
+const ID = /^[a-z0-9][a-z0-9-]{0,60}$/, CAD = '3dm|obj|stl|ply|glb|dae|fbx|3ds|dwg|dxf|skp|step|stp|iges|igs|ifc|rvt', LISTED = new RegExp(`\\.(pdf|png|jpe?g|webp|${CAD})$`, 'i'), ADDABLE = new RegExp(`^\\.(pdf|png|jpe?g|webp|heic|heif|${CAD})$`); // the page draws some CAD kinds (app/cad.js) and only keeps the others
+
+const clients = new Map(), pending = new Map(); let active = null, version = Date.now(), timer = null; // clients: id -> { res, state, seen }
+const send = (c, o) => c.res.write(`data: ${JSON.stringify(o)}\n\n`), broadcast = o => { for (const c of clients.values()) send(c, o); };
+fs.mkdirSync(HOUSES, { recursive: true });
+for (const d of ['houses', 'kit']) fs.watch(path.join(root, d), { recursive: true }, (_, f) => { if (!f || /(^|[/\\])\./.test(f)) return; clearTimeout(timer); timer = setTimeout(() => { version++; broadcast({ t: 'version', version }); }, 120); });
+
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const dirOf = id => { if (!ID.test(id || '')) throw Object.assign(new Error('unknown house'), { code: 400 }); const d = path.join(HOUSES, id); if (!fs.existsSync(d)) throw Object.assign(new Error(`no house called "${id}"`), { code: 404 }); return d; };
+function houseInfo(id) {
+  const d = dirOf(id), src = path.join(d, 'house.js'), text = fs.existsSync(src) ? fs.readFileSync(src, 'utf8') : '', inside = n => { const q = path.join(d, n); return fs.existsSync(q) ? fs.readdirSync(q).filter(f => LISTED.test(f) && f[0] !== '.').sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; };
+  const files = inside('reference'), working = inside('working').map(f => `working/${f}`); // working: pictures Claude made to work from
+  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), at: fs.statSync(d).mtimeMs };
+}
+// written beside the file and swapped in, so nobody ever reads half a file and a crash cannot lose the user's notes
+const save = (f, all) => { const t = path.join(path.dirname(f), `.${path.basename(f)}.tmp`); fs.writeFileSync(t, JSON.stringify(all, null, 1) + '\n'); fs.renameSync(t, f); };
+const list = () => fs.readdirSync(HOUSES).filter(d => ID.test(d) && fs.existsSync(path.join(HOUSES, d, 'house.js'))).map(houseInfo);
+
+function create(title) {
+  title = String(title || '').trim().slice(0, 80); const slug = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50); if (!slug) throw Object.assign(new Error('give the house a name'), { code: 400 });
+  let id = slug; for (let i = 2; fs.existsSync(path.join(HOUSES, id)); i++) id = `${slug}-${i}`; const d = path.join(HOUSES, id); fs.mkdirSync(path.join(d, 'reference'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'house.js'), `// ${title.replace(/[\r\n]/g, ' ')}. Feet; x = right on the plan, y = up on the plan. See houses/sample/house.js for how the kit is used.\nexport default ({ house, level, wall, window, door, opening, room, roof, skylight, stair, object, box, cyl, prism, rod, option, material }) => {\n  house({ title: ${JSON.stringify(title)} });\n};\n`);
+  fs.writeFileSync(path.join(d, 'sheets.json'), '{}\n'); fs.writeFileSync(path.join(d, 'NOTES.md'), `# ${title}\n\n## Decisions\n\n## Assumed, not confirmed\n\n## Open questions\n`); return houseInfo(id);
+}
+async function upload(q, u) {
+  const d = path.join(dirOf(u.searchParams.get('house')), 'reference'); fs.mkdirSync(d, { recursive: true });
+  const raw = path.basename(u.searchParams.get('name') || '').normalize('NFC').replace(/[^\p{L}\p{N}._ ()-]/gu, '_').replace(/^\.+/, '').slice(-100), ext = path.extname(raw).toLowerCase(); if (!ADDABLE.test(ext)) throw Object.assign(new Error('only PDFs, photos (jpg, png, webp, heic) and CAD or 3D files (such as 3dm, obj, stl, glb, dwg, skp) can be added'), { code: 415 });
+  const stem = raw.slice(0, -ext.length) || 'file', heic = /heic|heif/.test(ext), out = heic ? '.jpg' : ext; let name = stem + out; for (let i = 2; fs.existsSync(path.join(d, name)); i++) name = `${stem}-${i}${out}`;
+  const tmp = path.join(d, `.${randomUUID()}${ext}`), w = fs.createWriteStream(tmp); let n = 0;
+  try {
+    for await (const c of q) { n += c.length; if (n > 300e6) throw Object.assign(new Error('that file is over 300 MB'), { code: 413 }); if (!w.write(c)) await new Promise(r => w.once('drain', r)); } await new Promise((r, j) => { w.once('error', j); w.end(r); });
+    if (heic) await run('sips', ['-s', 'format', 'jpeg', tmp, '--out', path.join(d, name)]).catch(() => { throw Object.assign(new Error('could not convert that HEIC photo; export it as JPEG'), { code: 415 }); }); else fs.renameSync(tmp, path.join(d, name));
+  } finally { w.destroy(); fs.rmSync(tmp, { force: true }); }
+  return { name };
+}
+function saveSheet({ house, key, set }) {
+  const f = path.join(dirOf(house), 'sheets.json'), all = readJson(f, {}), ok = { kind: v => ['plan', 'elevation', 'section', 'other'].includes(v), title: v => typeof v === 'string' && v.length < 120, ptPerFt: v => v > 0 && Number.isFinite(v), origin: v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite), level: v => typeof v === 'string', from: v => ['bottom', 'top', 'left', 'right'].includes(v) };
+  if (typeof key !== 'string' || !/#\d+$/.test(key) || key.length > 200) throw Object.assign(new Error('bad sheet key'), { code: 400 });
+  const s = { ...all[key] }; for (const [k, v] of Object.entries(set || {})) { if (!Object.hasOwn(ok, k) || !ok[k](v)) throw Object.assign(new Error(`bad value for ${k}`), { code: 400 }); s[k] = v; } all[key] = s; save(f, all); return s;
+}
+
+// one pinned note at a time, so nothing else in sheets.json is touched
+function saveNote({ house, key, note, remove }) {
+  const f = path.join(dirOf(house), 'sheets.json'), all = readJson(f, {}), pt = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite), bad = m => { throw Object.assign(new Error(m), { code: 400 }); };
+  if (typeof key !== 'string' || !/#\d+$/.test(key) || key.length > 200) bad('bad sheet key'); const list = Array.isArray(all[key]?.notes) ? all[key].notes : [];
+  if (remove) all[key] = { ...all[key], notes: list.filter(n => n.id !== remove) };
+  else { if (!note || !/^[a-z0-9]{4,20}$/.test(note.id || '') || !pt(note.at) || !pt(note.off) || typeof note.text !== 'string' || !note.text.trim() || note.text.length > 2000) bad('bad note'); const n = { id: note.id, at: note.at.map(v => +v.toFixed(2)), off: note.off.map(Math.round), text: note.text.trim() }, i = list.findIndex(q => q.id === n.id); all[key] = { ...all[key], notes: i < 0 ? [...list, n] : list.map((q, j) => j === i ? n : q) }; }
+  if (!all[key].notes.length) { delete all[key].notes; if (!Object.keys(all[key]).length) delete all[key]; } save(f, all); return { notes: all[key]?.notes || [] };
+}
+
+// the user settled an option and put its picker away; taking the entry out of decisions.json brings the picker back
+function decide({ house, id, chosen, label, others }) {
+  const str = v => typeof v === 'string' && v.length > 0 && v.length <= 200, f = path.join(dirOf(house), 'decisions.json'); if (![id, chosen, label].every(str) || id === '__proto__' || !Array.isArray(others) || others.length > 50 || !others.every(str)) throw Object.assign(new Error('bad request'), { code: 400 });
+  const all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}, n = new Date(), two = v => String(v).padStart(2, '0'); all[id] = { chosen, label, others, date: `${n.getFullYear()}-${two(n.getMonth() + 1)}-${two(n.getDate())}` }; save(f, all); return all[id];
+}
+
+// renames a file in Plans. Its notes and scale move along, and so do mentions of it in the house's code and notes
+function renameFile({ house, file, name }) {
+  const d = dirOf(house), i = houseInfo(house), bad = (m, code = 400) => { throw Object.assign(new Error(m), { code }); }; if (![...i.files, ...i.working].includes(file)) bad('that file is no longer there', 404);
+  const own = file.startsWith('working/'), dir = own ? 'working' : 'reference', old = path.basename(file), ext = path.extname(old); let stem = String(name || '').normalize('NFC').trim(); if (stem.toLowerCase().endsWith(ext.toLowerCase())) stem = stem.slice(0, -ext.length); stem = stem.replace(/[^\p{L}\p{N}._ ()-]/gu, '_').replace(/^[.\s]+/, '').trim().slice(0, 90).trim(); if (!stem) bad('give the file a name');
+  const next = stem + ext, from = path.join(d, dir, old), to = path.join(d, dir, next), id = own ? `working/${next}` : next; if (next === old) return { file };
+  if (fs.existsSync(to) && fs.statSync(to).ino !== fs.statSync(from).ino) bad(`there is already a file called "${next}"`, 409); fs.renameSync(from, to);
+  try { const f = path.join(d, 'sheets.json'), all = readJson(f, {}), moved = Object.fromEntries(Object.entries(all).map(([k, v]) => [k.slice(0, k.lastIndexOf('#')) === file ? id + k.slice(k.lastIndexOf('#')) : k, v])); if (Object.keys(all).some(k => !Object.hasOwn(moved, k))) save(f, moved); } catch (e) { fs.renameSync(to, from); throw e; }
+  const at = new RegExp(`(${dir}/|["'\`(])${old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=["'\`#),;:\\s]|\\.(?:\\s|$)|$)`, 'gm'); for (const f of [d, path.join(d, 'rooms')].flatMap(q => fs.existsSync(q) ? fs.readdirSync(q).filter(f => /\.(js|md)$/.test(f)).map(f => path.join(q, f)) : [])) { const s = fs.readFileSync(f, 'utf8'), t = s.replace(at, (_, a) => a + next); if (t !== s) { const tmp = path.join(path.dirname(f), `.${path.basename(f)}.tmp`); fs.writeFileSync(tmp, t); fs.renameSync(tmp, f); } }
+  return { file: id };
+}
+
+// a quarter turn clockwise, as a setting (the file is not touched). size = the sheet as shown before the turn; notes turn with it
+function rotateSheet({ house, key, size }) {
+  const f = path.join(dirOf(house), 'sheets.json'), all = readJson(f, {}); if (typeof key !== 'string' || !/#\d+$/.test(key) || key.length > 200 || !Array.isArray(size) || !(size[0] > 0 && size[1] > 0)) throw Object.assign(new Error('bad request'), { code: 400 });
+  const s = { ...all[key] }; s.turn = ((s.turn || 0) + 90) % 360; if (!s.turn) delete s.turn; if (s.notes) s.notes = s.notes.map(n => ({ ...n, at: [+(size[1] - n.at[1]).toFixed(2), n.at[0]] })); const unplaced = !!s.origin; delete s.origin; // the house axes no longer match the turned sheet
+  if (Object.keys(s).length) all[key] = s; else delete all[key]; save(f, all); return { sheet: s, unplaced };
+}
+
+// ---- Claude Code's side
+const n2 = v => Array.isArray(v) ? `[${v.map(n2).join(', ')}]` : typeof v === 'number' ? +v.toFixed(2) : v;
+function contextText() {
+  const s = clients.get(active)?.state; if (!s) return 'No viewer page is open.'; if (!s.house) return 'The viewer is open on the list of houses.';
+  const L = [`House open in the viewer: ${s.house} (houses/${s.house}/).`], info = (() => { try { return houseInfo(s.house); } catch { return null; } })();
+  if (info && !info.hasModel) L.push(`Nothing is modelled yet. Reference files: ${info.files.length ? info.files.map(f => `"${f}"`).join(', ') : 'none so far'}.`);
+  if (s.mode === 'sheets') L.push(s.sheet ? `Looking at sheet "${s.sheet.key}", visible region [x0, y0, x1, y1] in sheet units: ${n2(s.sheet.region)}${s.sheet.ptPerFt ? '' : '; its scale is not set'}.` : s.file ? `Looking at "${s.file}" on the Plans tab, a 3D or CAD file; view_sheet shows it if its kind can be drawn.` : 'On the Plans tab with no file open.');
+  else if (s.eye) L.push(`${s.mode === 'walk' ? `Standing at ${n2(s.eye)}${s.room ? ` in ${s.room}` : ''}` : `Overview from ${n2(s.eye)}`}, looking toward ${n2(s.target)}. x right on plan, y up on plan, z height, feet.`, `Center of view: ${s.center || 'nothing'}. Time ${s.hour}h, day ${s.day} of the year.`);
+  const notes = Object.entries(info?.sheets || {}).filter(([, v]) => v.notes?.length), cur = s.mode === 'sheets' && notes.find(([k]) => k === s.sheet?.key), rest = notes.filter(n => n !== cur).map(([k]) => `"${k}"`);
+  if (cur) L.push(`The user's notes on this sheet, each pinned to a spot [x, y] in sheet units:\n${cur[1].notes.map((n, i) => `  ${i + 1}. at ${n2(n.at)}: ${JSON.stringify(n.text)}`).join('\n')}`); if (rest.length) L.push(`The user also wrote notes on ${rest.join(', ')} (in sheets.json; view_sheet shows them).`);
+  if (s.selected?.length) L.push(`Selected (this is what "this" or "it" means): ${s.selected.map(x => `${x.kind} "${x.id}" (${x.mat}, defined at ${x.src})${x.at ? `, clicked at ${n2(x.at)}` : ''}`).join('; ')}.`);
+  if (s.marks?.length) L.push(`The user has drawn ${s.marks.length} mark(s) on the view; call the look tool to see them.${s.marks.some(m => m.on) ? ` They cover: ${[...new Set(s.marks.flatMap(m => m.on || []))].join(', ')}.` : ''}`);
+  const ch = (s.options || []).map(o => `${o.id}: ${o.chosen}`); if (ch.length) L.push(`Options showing: ${ch.join('; ')}.`); if (s.error) L.push(`The model does not build right now: ${s.error}`); else if (s.warnings) L.push(`The model has ${s.warnings} warning(s); see check_model.`); return L.join('\n');
+}
+async function command(cmd, args) {
+  await new Promise(r => setTimeout(r, 250)); // let the file watcher notice edits made just before this call
+  const c = clients.get(active); if (!c) throw Object.assign(new Error(`No viewer page is open. Ask the user to open http://localhost:${PORT} in a browser.`), { code: 409 });
+  const id = randomUUID(); return await new Promise((res, rej) => { const t = setTimeout(() => { pending.delete(id); rej(Object.assign(new Error('The viewer page did not answer in 40 seconds. It may be asleep; ask the user to bring its tab to the front.'), { code: 504 })); }, 40000); pending.set(id, o => { clearTimeout(t); pending.delete(id); o.error ? rej(Object.assign(new Error(o.error), { code: 422 })) : res(o); }); send(c, { t: 'command', id, cmd, args, version }); });
+}
+
+const body = async (q, max = 40e6) => { const a = []; let n = 0; for await (const c of q) { n += c.length; if (n > max) throw Object.assign(new Error('too large'), { code: 413 }); a.push(c); } try { return JSON.parse(Buffer.concat(a).toString() || '{}'); } catch { throw Object.assign(new Error('bad JSON'), { code: 400 }); } };
+const API = {
+  'GET /api/houses': () => list(), 'GET /api/house': (_, u) => houseInfo(u.searchParams.get('id')), 'GET /api/version': () => ({ app: 'house-modeler', version }), 'GET /api/context': () => ({ text: contextText() }),
+  'POST /api/houses': async q => create((await body(q)).title), 'POST /api/upload': upload, 'POST /api/sheet': async q => saveSheet(await body(q)), 'POST /api/note': async q => saveNote(await body(q)), 'POST /api/decide': async q => decide(await body(q)), 'POST /api/rename': async q => renameFile(await body(q)), 'POST /api/rotate': async q => rotateSheet(await body(q)),
+  'POST /api/state': async (q, u) => { const id = u.searchParams.get('client'), c = clients.get(id), s = await body(q); if (c) { c.state = s; if (s.focused || !clients.has(active)) active = id; } return {}; },
+  'POST /api/reply': async (q, u) => { pending.get(u.searchParams.get('id'))?.(await body(q)); return {}; },
+  'POST /api/command': async q => { const { cmd, args } = await body(q); return command(cmd, args || {}); },
+  'POST /api/geometry': async q => { const b = await body(q), d = dirOf(b.house), f = path.join(d, 'reference', path.basename(b.file || '')); if (!fs.existsSync(f)) throw Object.assign(new Error(`no file "${b.file}" in houses/${b.house}/reference`), { code: 404 }); return sheetGeometry(f, { ...b, sheet: readJson(path.join(d, 'sheets.json'), {})[`${path.basename(f)}#${b.page || 1}`] }); },
+};
+const server = http.createServer(async (q, r) => {
+  const json = (code, o) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
+  try {
+    const hosts = [`localhost:${PORT}`, `127.0.0.1:${PORT}`]; // refuse other sites' pages (Origin) and rebound hostnames (Host)
+    if (!hosts.includes(q.headers.host) || (q.headers.origin && !hosts.includes(q.headers.origin.replace(/^http:\/\//, '')))) return json(403, { error: 'forbidden' });
+    const u = new URL(q.url, `http://${q.headers.host}`), p = decodeURIComponent(u.pathname);
+    if (q.method === 'GET' && p === '/api/events') {
+      const id = u.searchParams.get('client') || randomUUID(); r.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); const c = { res: r, state: null }; clients.set(id, c); if (!clients.has(active)) active = id; send(c, { t: 'hello', version });
+      const k = setInterval(() => r.write(': ping\n\n'), 25000); q.on('close', () => { clearInterval(k); if (clients.get(id) === c) clients.delete(id); if (!clients.has(active)) active = [...clients.keys()].pop() || null; }); return;
+    }
+    const h = API[`${q.method} ${p}`]; if (h) return json(200, await h(q, u)); if (q.method !== 'GET') return json(404, { error: 'not found' });
+    let f = p === '/' ? '/app/index.html' : p.replace(/^\/v\/\d+\//, '/'); const m = MOUNTS.find(([a]) => f.startsWith(a)); if (!m) return json(404, { error: 'not found' });
+    const base = path.join(root, m[1]), full = path.resolve(base, f.slice(m[0].length)); if (!full.startsWith(base + path.sep) || /[/\\]\./.test(full.slice(base.length))) return json(404, { error: 'not found' });
+    const st = await fs.promises.stat(full).catch(() => null); if (!st?.isFile()) return json(404, { error: 'not found' });
+    r.writeHead(200, { 'content-type': MIME[path.extname(full).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); fs.createReadStream(full).pipe(r);
+  } catch (e) { if (!e.code || typeof e.code !== 'number') console.error(e); if (!r.headersSent) json(typeof e.code === 'number' ? e.code : 500, { error: e.message }); else r.end(); }
+});
+server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is in use. If the viewer is already running, just open http://localhost:${PORT}` : e); process.exit(1); });
+server.listen(PORT, '127.0.0.1', () => console.log(`House modeler: http://localhost:${PORT}`));

@@ -1,0 +1,1 @@
+{ "mcpServers": { "house": { "command": "node", "args": ["server/mcp.mjs"] } } }

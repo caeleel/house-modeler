@@ -1,0 +1,2 @@
+# lets search tools look inside the houses, which .gitignore leaves out
+!/houses/*

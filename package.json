@@ -1,0 +1,21 @@
+{
+  "name": "house-modeler",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "check": "node server/check.mjs",
+    "test": "node --test test/kit.test.mjs test/light.test.mjs",
+    "test:flow": "node test/flow.e2e.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "pdfjs-dist": "^6.5.438",
+    "rhino3dm": "^9.2.0",
+    "three": "^0.180.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}
