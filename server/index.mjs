@@ -124,6 +124,7 @@ const server = http.createServer(async (q, r) => {
       const k = setInterval(() => r.write(': ping\n\n'), 25000); q.on('close', () => { clearInterval(k); if (clients.get(id) === c) clients.delete(id); if (!clients.has(active)) active = [...clients.keys()].pop() || null; }); return;
     }
     if (q.method === 'POST' && p === '/api/photo/scene') return json(200, await photo.load(JSON.parse(decodeURIComponent(q.headers['x-scene'])), await raw(q, 1e9)));
+    if (q.method === 'POST' && p === '/api/photo/light') return json(200, await photo.light(JSON.parse(q.headers['x-light']), await raw(q, 1e8)));
     if (q.method === 'POST' && p === '/api/photo/view') { const [info, img] = await photo.view(await body(q)); r.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': img.length, 'cache-control': 'no-store', 'x-info': JSON.stringify(info) }); return r.end(img); }
     const h = API[`${q.method} ${p}`]; if (h) return json(200, await h(q, u)); if (q.method !== 'GET') return json(404, { error: 'not found' });
     let f = p === '/' ? '/app/index.html' : p.replace(/^\/v\/\d+\//, '/'); const m = MOUNTS.find(([a]) => f.startsWith(a)); if (!m) return json(404, { error: 'not found' });

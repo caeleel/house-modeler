@@ -1,5 +1,7 @@
 // Trees grown from a few numbers: branches reach for points spread through the crown, then leaf sprays fill it. Same numbers, same tree. Feet, z up, trunk at 0,0,0.
 // form: 'round' (default) | 'upright' (many stems reaching up, ragged top) | 'open' (loose, lopsided, with gaps) | 'mound' (a shrub, leaves to the ground) | 'weeping' (high crown, hanging strands). 'pads': separate cushions of leaves on bare limbs, as on a pruned pine; pads: [[x, y, z, radius, thickness], ...].
+// how full crowns are, against leaves covering everything
+const THIN = .7;
 export const KINDS = {
   avocado: { leaf: 'avocado leaf', bark: 'grey bark', card: 1.35, dense: 1.35, clear: .3, girth: .035, droop: .25, wild: .12, tip: .025 },
   broadleaf: { leaf: 'green leaf', bark: 'grey bark', card: 1, dense: 1.3, clear: .25, girth: .03, droop: .1, wild: .15, tip: .02 },
@@ -51,7 +53,7 @@ function make(o) {
   const starts = kids[0].map(c => [0, c]); while (starts.length) { const l = starts.pop(); for (;;) { const c = kids[l.at(-1)]; if (!c.length) break; const b = c.reduce((a, x) => r[x] > r[a] ? x : a, c[0]); for (const x of c) if (x !== b) starts.push([l.at(-1), x]); l.push(b); } const q = r[l[1]]; chain(l, q > .12 ? 12 : q > .05 ? 7 : 4); }
 
   // leaf sprays: flat cards with a picture of a twig, pointing out and up (or drooping), shaded as part of the whole crown
-  const leaves = { pos: [], nor: [], uv: [], tone: [], idx: [] }, c = K.card, skin = lobes.reduce((a, [, h]) => a + 4 * Math.PI * ((h[0] * h[1]) ** 1.6 / 3 + (h[0] * h[2]) ** 1.6 / 3 + (h[1] * h[2]) ** 1.6 / 3) ** (1 / 1.6), 0), N = Math.min(9000, Math.round(skin / (c * c) * (K.pads ? 3.4 : 1.7) * K.dense));
+  const leaves = { pos: [], nor: [], uv: [], tone: [], idx: [] }, c = K.card, skin = lobes.reduce((a, [, h]) => a + 4 * Math.PI * ((h[0] * h[1]) ** 1.6 / 3 + (h[0] * h[2]) ** 1.6 / 3 + (h[1] * h[2]) ** 1.6 / 3) ** (1 / 1.6), 0), N = Math.min(9000, Math.round(skin / (c * c) * (K.pads ? 3.4 : 1.7 * THIN) * K.dense));
   for (let i = 0; i < N; i++) {
     const g = any(.38); if (!g) continue; const [p, l] = g, [m, h] = lobes[l], o1 = unit([(p[0] - m[0]) / h[0], (p[1] - m[1]) / h[1], (p[2] - m[2]) / h[2]]), o2 = K.pads ? o1 : unit([(p[0] - mid[0]) / half[0], (p[1] - mid[1]) / half[1], (p[2] - mid[2]) / half[2]]), O = unit(add(o1, o2)), d = unit(add(add(O, [0, 0, -K.droop * 1.4]), ball(), .7)), x = unit(cross(d, unit(add(ball(), O, .5)))), z = c * (.7 + R() * .6), n0 = unit(add(add(O, [0, 0, 1], .35), ball(), .45)), v = leaves.pos.length / 3, a0 = shade(p), b = .8 + R() * .4, y = (R() - .5) * .22;
     for (const [a, e] of [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]]) { const q = add(add(p, x, a * z), d, (e - .45) * z); leaves.pos.push(...q); leaves.nor.push(...n0); leaves.uv.push(a + .5, e); leaves.tone.push(b * (1 + y), b, b * (1 - y), a0 * (.75 + .25 * e)); } leaves.idx.push(v, v + 1, v + 2, v, v + 2, v + 3);

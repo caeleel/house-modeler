@@ -20,7 +20,7 @@
   </header>
   <aside id="side"><div id="files"></div><button id="add">Add plans, photos or 3D files</button><input id="file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.3dm,.obj,.stl,.ply,.glb,.dae,.fbx,.3ds,.dwg,.dxf,.skp,.step,.stp,.iges,.igs,.ifc,.rvt" hidden><section id="notes" hidden></section><section id="next"></section></aside>
   <section id="stage">
-    <canvas id="sheet" hidden></canvas><canvas id="view" hidden></canvas><img id="photo" alt="" hidden><canvas id="cad" hidden></canvas><canvas id="ink"></canvas>
+    <canvas id="sheet" hidden></canvas><canvas id="view" hidden></canvas><canvas id="photo" hidden></canvas><canvas id="cad" hidden></canvas><canvas id="ink"></canvas>
     <div id="empty" hidden><h2>Add your plans to start</h2><p>Drop PDFs, photos and 3D files anywhere on this page.</p><button class="primary" id="add2">Choose files</button></div>
     <div id="kept" hidden><h2></h2><p>This kind of file cannot be shown here. It is kept with the house for the record.</p><a class="btn" download>Download</a></div>
     <div id="error" role="alert" hidden></div>
@@ -30,11 +30,12 @@
       <div class="grp" id="gwalk"><select id="goto" aria-label="Go to"></select></div>
       <div class="grp" id="gover"><label><input type="checkbox" id="roof"> Roof</label><select id="upto" aria-label="Show levels up to"></select></div>
       <div class="grp" id="gsun"><label>Time <input type="range" id="hour" min="5" max="21" step="0.25"><output id="hourv"></output></label><label>Month <input type="range" id="day" min="0" max="11" step="1"><output id="dayv"></output></label></div>
-      <div class="grp" id="gphoto"><button id="photobtn" aria-pressed="false" title="Lifelike light whenever you stand still (P)">Photo</button></div>
+      <div class="grp" id="gphoto"><button id="photobtn" aria-pressed="false" title="Lifelike light, sharpest when you stand still (P)">Photo</button></div>
       <div class="grp" id="gdraw"><button id="draw" aria-pressed="false">Draw</button><button id="clear" hidden>Clear drawing</button></div>
     </div>
     <form id="ask" hidden><label for="len">How long is that line in real life?</label><div><input id="len" placeholder="24' 6&quot; or 7.5 m" autocomplete="off"><button class="primary">Set scale</button><button type="button" id="askx">Cancel</button></div><p id="asknote"></p></form>
     <form id="edit" hidden><textarea id="etext" rows="3" maxlength="2000" placeholder="What should Claude know about this spot?" aria-label="Note text"></textarea><div><button class="primary">Save</button><button type="button" id="ecancel">Cancel</button><button type="button" id="edel">Delete</button></div></form>
+    <button id="clean" hidden aria-pressed="false" aria-label="Hide the controls" title="Hide the controls (H)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg></button>
     <div id="options"></div><div id="selbar" hidden></div>
   </section>
 </div>
