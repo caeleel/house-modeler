@@ -1,6 +1,7 @@
 {
   "name": "house-modeler",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "start": "node server/index.mjs",

@@ -1,0 +1,56 @@
+# House modeler
+
+Turn plans, elevations and photos of a house into a 3D model you can walk through, by talking to [Claude Code](https://claude.com/claude-code).
+
+You add your files in a page in your browser. Claude reads them, writes the house as plain code, and sees the same view you do, so you can stand in a room and say "move this window 8 inches to the right".
+
+![The sample cabin in the Walk view](docs/sample.jpg)
+
+## Start
+
+You need [Node.js](https://nodejs.org) 24, Claude Code, and a browser with WebGL. It has been used on a Mac only; converting HEIC photos needs one.
+
+```sh
+git clone https://github.com/caeleel/house-modeler.git
+cd house-modeler
+npm install
+claude
+```
+
+Claude Code asks whether to trust the folder and use its `house` tools; say yes. Then open http://localhost:5180. To look around without Claude, run `npm start` instead and open the sample cabin.
+
+## Make a house
+
+1. On the first page, type a name and press Create.
+2. Drop in PDFs, photos or 3D files. Pin notes on them for anything a drawing does not say.
+3. In Claude Code, ask it to build the house from your files.
+4. Walk around and ask for changes. Whatever you have selected or are looking at is what "this" means.
+
+Claude lists what it had to assume in the house's `NOTES.md`. Check those against the real house. This is for exploring ideas, not for construction drawings.
+
+## The page
+
+- **Plans**: your files, with notes, scale, rotation, and the model drawn over a plan. Double-click a name to rename a file. Rhino, OBJ, STL, PLY, GLB, DAE, FBX and 3DS files can be turned around in 3D.
+- **Walk**: move with WASD or the arrow keys. E opens doors, F flips back to the last choice you compared.
+- **Overview**: the house from outside with the roof off.
+- **Time and Month** move the sun.
+- **Choices** in the corner compare alternatives. × keeps the one showing and puts the choice away.
+
+![The sample cabin from above with the roof off](docs/overview.jpg)
+
+## Where things are
+
+| Folder | |
+|---|---|
+| `houses/` | One folder per house: its code, your files and notes. `sample` shows how a house is written. |
+| `kit/` | The building pieces: walls, windows, doors, roofs, stairs, trees, materials |
+| `app/` | The page |
+| `server/` | The local server and Claude's tools |
+
+Git ignores every house except the sample, so your plans and photos do not end up in this repo. To keep a history of a house, run `git init` inside its own folder. The server only listens on your own computer, but files Claude looks at are sent to Anthropic as part of your conversation.
+
+[CLAUDE.md](CLAUDE.md) describes the kit and how Claude works with it. `npm test` checks the kit and lighting; `npm run test:flow` runs the whole thing in a browser (once, first: `npx playwright install chromium`).
+
+## License
+
+[MIT](LICENSE)
