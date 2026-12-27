@@ -29,7 +29,7 @@ static float4 sTile(texture2d<float> T, float2 p, float2 size, float fp, thread 
   float2 px = float2(T.get_width(), T.get_height()), e = max(float2(fp), .7 * size / 2048.); float l = log2(max(max(fp * px.x / size.x, fp * px.y / size.y), 1e-4)); float4 t = T.sample(rep, p / size, level(l));
   s = float2(T.sample(rep, (p + float2(e.x, 0.)) / size, level(l)).a, T.sample(rep, (p + float2(0., e.y)) / size, level(l)).a) - t.a; s *= .0035 / max(e, .0035); return t;
 }
-static float3 pattern(constant Mat &m, texture2d<float> T, float2 uv, float fp, thread float2 &slope) {
+static float3 pattern(constant Mat &m, texture2d<float> T, float2 uv, float fp, thread float2 &slope, thread float &shine) {
   uint fl = uint(m.size.w); float2 p = uv, size = m.size.xy, edge = 0.; float tone = 1., gap = 1.;
   if (fl & 1) { float W = m.board.x, L = m.board.y, x = (p.x + m.size.z) / W, i = floor(x), j = 0., g = m.board.z * .5, dx = (x - i) * W, d = min(dx, W - dx); edge.x = (dx < W * .5 ? -1. : 1.) * (1. - smoothstep(g, g + .012, d));
     float open = mix(clamp((d - g) / max(fp, .0005) + .5, 0., 1.), 1. - 2. * g / W, smoothstep(.25, .8, fp / W)); if (L > 0.) { float y = p.y / L + (fl & 2 ? 0. : sHash(float2(i, 7.)).x); j = floor(y); float dy = (y - j) * L, e = min(dy, L - dy); open *= mix(clamp((e - g * .6) / max(fp, .0005) + .5, 0., 1.), 1. - 1.2 * g / L, smoothstep(.1, .5, fp)); }
@@ -37,6 +37,8 @@ static float3 pattern(constant Mat &m, texture2d<float> T, float2 uv, float fp, 
   if (fl & 4) tone *= .94 + .07 * sNoise(uv * .31) + .05 * sNoise(uv * .9 + 9.);
   float3 k = sTile(T, p, size, fp, slope).rgb / m.avg.rgb;
   if (fl & 8) { float2 s2; const float2x2 r(float2(.8, .6), float2(-.6, .8)); float4 u = sTile(T, r * p + 5.3, size, fp, s2); float q = smoothstep(.42, .58, sNoise(p * 1.7)); k = mix(k, u.rgb / m.avg.rgb, q); slope = mix(slope, s2 * r, q); tone = .8 + .24 * sNoise(p * .55) + .16 * sNoise(p * 3.1); }
+  if (fl & 16) { float2 s2; const float2x2 r(float2(.8, .6), float2(-.6, .8)); float4 u = sTile(T, r * p + 2.7, size, fp, s2); float q = smoothstep(.44, .56, sNoise(p * .83 + 31.)); k = mix(k, u.rgb / m.avg.rgb, q); slope = mix(slope, s2 * r, q);
+    float2 w = p + .5 * float2(sNoise(p * 1.9 + 4.), sNoise(p * 1.9 + 17.)); float g = smoothstep(.42, .7, .62 * sNoise(w * .75 + 3.) + .28 * sNoise(w * 2.6) + .1 * sNoise(w * 11.)) * m.uv0.x; shine = g; k = mix(k, float3(dot(k, float3(.3333))), .31 * g); tone *= 1. - .16 * g + .1 * (sNoise(w * 1.3 + 50.) - .5); slope *= 1. - .75 * g; }
   slope = slope * m.avg.w * 2.2 + edge * .5; return k * tone * gap;
 }
 
@@ -98,15 +100,16 @@ kernel void trace(primitive_acceleration_structure as [[buffer(0)]], const devic
       float3 P = o + d * h.t; far += h.t; foot += h.t * spread; if (dot(ng, d) > 0.) ng = -ng;
       if (kind == GLASS) { float F = fres(-dot(ng, d), .04); if (first) { rw += F; if (R.next() * rw < F) { ro = P + ng * .002; rd = reflect(d, ng); rb = beta; } beta *= glassTint(m.color.rgb) * (1. - F); o = P - ng * .002; } else if (R.next() < F) { d = reflect(d, ng); o = P + ng * .002; pdfB = 0.; } else { beta *= glassTint(m.color.rgb); o = P - ng * .002; } continue; }
       float2 t0 = float2(uvs[i.x]), d1 = float2(uvs[i.y]) - t0, d2 = float2(uvs[i.z]) - t0, uv = t0 + d1 * h.b.x + d2 * h.b.y; float3 col = m.color.rgb; float cosv = max(.15, -dot(ng, d)), fp = foot / cosv * .7; int ti = int(m.p.z);
+      float shine = 0.; // smooth patches in concrete
       if (kind == LEAF) { float3 q = float3(tone[i.x].rgb) * b.x + float3(tone[i.y].rgb) * b.y + float3(tone[i.z].rgb) * b.z; col *= tex[ti].sample(rep, uv, level(0.)).rgb * q / 127.5; n = ng; }
       else if (kind == BARK) { float h1 = sin(uv.x * 44. + sin(uv.y * 5.) * 2.) * sin(uv.y * 9. + sin(uv.x * 19.) * 2.), h2 = sin(uv.x * 88. + sin(uv.y * 13.) * 1.7); col *= 1. + m.glow.w * (.22 * h1 + .14 * h2); }
-      else if (ti >= 0 && m.size.x > 0.) { float2 sl; col *= pattern(m, tex[ti], uv, fp, sl); float hand = dot(cr, n) < 0. ? -1. : 1.; float3 c1 = cross(e2, n), c0 = cross(n, e1), U = c1 * d1.x + c0 * d2.x, V = c1 * d1.y + c0 * d2.y; float q = max(dot(U, U), dot(V, V)); if (q > 0.) n = normalize(n - (U * sl.x + V * sl.y) * rsqrt(q) * hand); }
+      else if (ti >= 0 && m.size.x > 0.) { float2 sl; col *= pattern(m, tex[ti], uv, fp, sl, shine); float hand = dot(cr, n) < 0. ? -1. : 1.; float3 c1 = cross(e2, n), c0 = cross(n, e1), U = c1 * d1.x + c0 * d2.x, V = c1 * d1.y + c0 * d2.y; float q = max(dot(U, U), dot(V, V)); if (q > 0.) n = normalize(n - (U * sl.x + V * sl.y) * rsqrt(q) * hand); }
       else if (ti >= 0) { float3 q(uv, 1.); float2 st(dot(m.uv0.xyz, q), dot(m.uv1.xyz, q)); col *= tex[ti].sample(rep, st, level(log2(max(fp * length(m.uv0.xy) * tex[ti].get_width(), 1e-4)))).rgb; }
       if (dot(n, ng) < 0.) n = -n; float3 v = -d; if (dot(n, v) < .02) n = normalize(n + v * (.03 - dot(n, v))); col = clamp(col, 0., .95);
       bool look = kind == SOLID && m.color.w <= .03 && m.p.x > .9; if (first && !(look && bounce < 3)) { alb = mix(col, float3(1.), kind == SOLID ? m.p.x * .5 : 0.); nn = n; first = false; spot = float4(C.pos.xyz + d0 * far, far); } // in a mirror, what it shows is what matters to the denoiser
       if (m.glow.x + m.glow.y + m.glow.z > 0.) L += beta * m.glow.xyz;
       if (kind == FROST) { float2 u = R.two(); float a = m.color.w * m.color.w * .8, c = sqrt((1. - u.x) / (1. + (a * a - 1.) * u.x)), z = sqrt(1. - c * c); float3 hn = basis(ng) * float3(z * cos(2. * PI * u.y), z * sin(2. * PI * u.y), c); float F = fres(max(dot(v, hn), 0.), .04); if (R.next() < F) { d = reflect(d, hn); if (dot(d, ng) <= 0.) break; o = P + ng * .002; } else { beta *= sqrt(col); d = normalize(d - hn * .55 * a); if (dot(d, ng) >= 0.) break; o = P - ng * .002; } pdfB = 0.; open = false; bounce++; if (bounce > C.m.z * 2) break; continue; }
-      Surf s; s.n = n; s.ng = ng; float metal = m.p.x; s.a = max(m.color.w * m.color.w, .0012); s.dif = col * (1. - metal); s.f0 = mix(float3(.04), col, metal); s.thru = 0.; if (kind == LEAF) { s.f0 = .012; s.thru = col * m.p.w * float3(1.15, 1.2, .55) * .7; }
+      Surf s; s.n = n; s.ng = ng; float metal = m.p.x; float rough = mix(m.color.w, .24, shine); s.a = max(rough * rough, .0012); s.dif = col * (1. - metal); s.f0 = mix(float3(.04), col, metal); s.thru = 0.; if (kind == LEAF) { s.f0 = .012; s.thru = col * m.p.w * float3(1.15, 1.2, .55) * .7; }
       // after one scattering the soft light the live view has worked out for this spot (sky and every bounce) ends the path; only the sun is still checked. Very near things are followed further, as those grids are too coarse for corners
       bool known = C.sky.z > 0. && spread1 && h.t > .5;
       if (known) { float3 E; if (kind == LEAF || kind == BARK) { float3 cn = normalize(float3(nor[i.x]) * b.x + float3(nor[i.y]) * b.y + float3(nor[i.z]) * b.z); E = mix(C.leafGround.xyz, C.leafSky.xyz, .5 + .5 * cn.y) * (float(tone[i.x].a) * b.x + float(tone[i.y].a) * b.y + float(tone[i.z].a) * b.z) / 127.5; } else { constexpr sampler ls(filter::linear, address::clamp_to_edge); E = max(soft.sample(ls, float2(luv[i.x]) * b.x + float2(luv[i.y]) * b.y + float2(luv[i.z]) * b.z, level(0.)).rgb, 0.); } L += beta * (s.dif + s.f0) * E / PI; }

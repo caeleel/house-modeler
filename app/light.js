@@ -1,6 +1,6 @@
 // The page's side of the soft light: lays out the grids, runs the workers, and hands back a picture of the light for the surfaces.
 import { prepare } from './light-core.js';
-const PASSES = 8, CHUNK = 3000, worker = () => new Worker(new URL('./light-worker.js', import.meta.url), { type: 'module' });
+const PASSES = 12, CHUNK = 3000, worker = () => new Worker(new URL('./light-worker.js', import.meta.url), { type: 'module' });
 export class Light {
   constructor(onPicture) { this.onPicture = onPicture; this.workers = []; this.old = null; this.sunId = 0; this.waits = []; this.onces = new Map(); this.ready = Promise.resolve(); }
   stop() { for (const w of this.workers) w.terminate(); this.workers = []; this.done?.(); for (const [, f] of this.onces) f(null); this.onces.clear(); }
