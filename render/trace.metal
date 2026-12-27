@@ -60,6 +60,14 @@ static Hit closest(thread const Scene &S, float3 o, float3 d) { intersector<tria
 // how much light gets from here to the sky that way: none past anything solid, most of it through window glass
 static float3 clearTo(thread const Scene &S, float3 o, float3 d) { intersector<triangle_data> q; q.assume_geometry_type(geometry_type::triangle); q.accept_any_intersection(true); float3 T = 1.; return q.intersect(ray(o, d, 0., INFINITY), S.as, S.clear, T).type == intersection_type::none ? T : float3(0.); }
 
+// ---------- lamps, flattened balls that shine evenly: aimed at too. They follow the windows in the list
+static float3 lampLight(thread const Scene &S, float3 P, thread Rng &R, thread float3 &l) {
+  uint a = S.C.m.x, n = 0; while (n < 16 && S.portals[a + n].o.w > 0.) n++; if (!n) return 0.; constant Portal &w = S.portals[a + min(n - 1, uint(R.next() * n))]; float r = w.o.w, h = w.u.w; float3 k(1. / r, 1. / h, 1. / r), D = w.o.xyz - P, q = D * k; float d2 = dot(D, D), ql = length(q); if (ql <= 1.02) return 0.;
+  float A = PI * r * sqrt((r * r * D.y * D.y + h * h * (D.x * D.x + D.z * D.z)) / d2); float2 u = R.two(); float s = sqrt(u.x) * .98, f = 2. * PI * u.y; l = normalize(D + basis(q / ql) * float3(s * cos(f), s * sin(f), 0.) / k);
+  float3 e = l * k; float aa = dot(e, e), bb = dot(e, q), t = (bb - sqrt(max(0., bb * bb - aa * (ql * ql - 1.)))) / aa - .012; if (t <= 0.) return w.u.xyz * A / d2 * n;
+  intersector<triangle_data> I; I.assume_geometry_type(geometry_type::triangle); I.accept_any_intersection(true); float3 T = 1.; return I.intersect(ray(P + l * .003, l, 0., t), S.as, S.clear, T).type == intersection_type::none ? w.u.xyz * T * (A / d2 * n) : float3(0.);
+}
+
 // ---------- windows, aimed at so that rooms come out smooth
 static float seen(constant Portal &w, float3 p) { float3 c = w.o.xyz + .5 * (w.u.xyz + w.v.xyz) - p; float d2 = dot(c, c); return w.o.w * max(abs(dot(c, w.n.xyz)), .05 * sqrt(d2)) / (sqrt(d2) * (d2 + w.o.w)); }
 static float portalPdf(thread const Scene &S, float3 p, float3 d) {
@@ -107,7 +115,7 @@ kernel void trace(primitive_acceleration_structure as [[buffer(0)]], const devic
       else if (ti >= 0) { float3 q(uv, 1.); float2 st(dot(m.uv0.xyz, q), dot(m.uv1.xyz, q)); col *= tex[ti].sample(rep, st, level(log2(max(fp * length(m.uv0.xy) * tex[ti].get_width(), 1e-4)))).rgb; }
       if (dot(n, ng) < 0.) n = -n; float3 v = -d; if (dot(n, v) < .02) n = normalize(n + v * (.03 - dot(n, v))); col = clamp(col, 0., .95);
       bool look = kind == SOLID && m.color.w <= .03 && m.p.x > .9; if (first && !(look && bounce < 3)) { alb = mix(col, float3(1.), kind == SOLID ? m.p.x * .5 : 0.); nn = n; first = false; spot = float4(C.pos.xyz + d0 * far, far); } // in a mirror, what it shows is what matters to the denoiser
-      if (m.glow.x + m.glow.y + m.glow.z > 0.) L += beta * m.glow.xyz;
+      if (m.glow.x + m.glow.y + m.glow.z > 0. && (m.p.w >= 0. || pdfB == 0.)) L += beta * m.glow.xyz; // lamps are aimed at below, so they only count here when seen directly or in a mirror
       if (kind == FROST) { float2 u = R.two(); float a = m.color.w * m.color.w * .8, c = sqrt((1. - u.x) / (1. + (a * a - 1.) * u.x)), z = sqrt(1. - c * c); float3 hn = basis(ng) * float3(z * cos(2. * PI * u.y), z * sin(2. * PI * u.y), c); float F = fres(max(dot(v, hn), 0.), .04); if (R.next() < F) { d = reflect(d, hn); if (dot(d, ng) <= 0.) break; o = P + ng * .002; } else { beta *= sqrt(col); d = normalize(d - hn * .55 * a); if (dot(d, ng) >= 0.) break; o = P - ng * .002; } pdfB = 0.; open = false; bounce++; if (bounce > C.m.z * 2) break; continue; }
       Surf s; s.n = n; s.ng = ng; float metal = m.p.x; float rough = mix(m.color.w, .24, shine); s.a = max(rough * rough, .0012); s.dif = col * (1. - metal); s.f0 = mix(float3(.04), col, metal); s.thru = 0.; if (kind == LEAF) { s.f0 = .012; s.thru = col * m.p.w * float3(1.15, 1.2, .55) * .7; }
       // after one scattering the soft light the live view has worked out for this spot (sky and every bounce) ends the path; only the sun is still checked. Very near things are followed further, as those grids are too coarse for corners
@@ -116,6 +124,7 @@ kernel void trace(primitive_acceleration_structure as [[buffer(0)]], const devic
       bool mirror = s.a < .004; float3 up = P + ng * .002, dn = P - ng * .002;
       if (C.sunE.x > 0.) { float2 u = R.two(); float r = sqrt(u.x) * .00465, f = 2. * PI * u.y; float3 l = normalize(basis(C.sunDir.xyz) * float3(r * cos(f), r * sin(f), 1.)); float pd; Surf q = s; if (mirror) q.f0 = 0.; float side = dot(l, ng); float3 e = eval(q, v, l, pd); if (lum(e) > 1e-5 && (dot(l, n) > 0.) == (side > 0.)) { float3 c = beta * e * C.sunE.xyz * clearTo(S, side > 0. ? up : dn, l); if (bounce) c *= min(1., 12. / max(lum(c), 1e-6)); L += c; } }
       if (known) break;
+      if (!mirror) { float3 l = 0., q = lampLight(S, dot(v, ng) > 0. ? up : dn, R, l); if (lum(q) > 0.) { float side = dot(l, ng), pd; float3 e = eval(s, v, l, pd); if (lum(e) > 1e-7 && side > 0. && dot(l, n) > 0.) { float3 c = beta * e * q; if (bounce) c *= min(1., 12. / max(lum(c), 1e-6)); L += c; } } }
       if (C.m.x && !mirror) { float3 l = portalDir(S, P, R); float side = dot(l, ng), pd; float3 e = eval(s, v, l, pd); if (lum(e) > 1e-5 && (dot(l, n) > 0.) == (side > 0.)) { float q = portalPdf(S, P, l); if (q > 1e-5) { float3 c = beta * e * sky(l, C) / (q + pd) * clearTo(S, side > 0. ? up : dn, l); if (bounce) c *= min(1., 12. / max(lum(c), 1e-6)); L += c; } } }
       if (++bounce > C.m.z) break; bool gloss; float3 l = choose(s, v, R, gloss); float side = dot(l, ng), pd; if ((dot(l, n) > 0.) != (side > 0.)) break; float3 e = eval(s, v, l, pd); if (pd < 1e-6) break; beta *= e / pd; pdfB = mirror ? 0. : pd; open = open && mirror; pp = P; o = side > 0. ? up : dn; d = l; spread1 = spread1 || !(gloss && s.a < .06); if (!mirror) spread = max(spread, gloss ? s.a * .3 : .08);
       if (bounce > 1) { float q = min(.95, max(beta.x, max(beta.y, beta.z))); if (R.next() > q) break; beta /= q; }

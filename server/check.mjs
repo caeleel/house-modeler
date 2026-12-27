@@ -2,7 +2,7 @@
 import { fileURLToPath, pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs';
 import { build } from '../kit/index.js';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-export async function checkHouse(id, choices) { const m = await import(`${pathToFileURL(path.join(root, 'houses', id, 'house.js'))}`); const f = path.join(root, 'houses', id, 'decisions.json'); return build(m.default, { choices, decisions: fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {} }); }
+export async function checkHouse(id, choices) { const m = await import(`${pathToFileURL(path.join(root, 'houses', id, 'house.js'))}`); const read = (n, d) => { const f = path.join(root, 'houses', id, n); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : d; }; return build(m.default, { choices, decisions: read('decisions.json', {}), placed: read('placed.json', []) }); }
 export function report(id, m) {
   const f = v => v.toFixed(2), a = P => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
   return [`${id}: ${m.levels.length} levels, ${m.walls.length} walls, ${m.openings.length} openings, ${m.rooms.length} rooms, ${m.objects.length} objects`,

@@ -32,17 +32,24 @@ export const KINDS = {
   columbine: { leaf: 'columbine leaf', bloom: 'columbine petal', form: 'leaves', heads: 6, stem: [.1, .6], n: 5, wide: .6, rise: [.1, 1.2], arch: .7, girth: .006, flowers: { n: 7, z: [1.1, 1.6], type: 'bell', size: .085 } },
   seasidedaisy: { leaf: 'daisy leaf', bloom: 'daisy petal', form: 'leaves', heads: 9, stem: [.15, .7], n: 13, wide: .3, rise: [.15, 1.3], arch: .3, tuft: .42, girth: .02, flowers: { n: 8, z: [1, 1.35], type: 'daisy', size: .13 } },
   carpet: { leaf: 'silver carpet leaf', form: 'carpet', card: .3, dense: 1 }, // a round mat of ground cover, as California aster 'Silver Carpet'
+  // for pots
+  silverleaf: { leaf: 'silver lobed leaf', bark: 'green stem', form: 'leaves', heads: 6, stem: [.25, .72], n: 6, wide: .62, rise: [0, 1.25], arch: .5, girth: .011, long: .38 },
+  agave: { leaf: 'agave leaf', form: 'leaves', heads: 1, stem: [0, 0], n: 22, wide: .19, rise: [.35, 1.5], arch: -.12 }, // stiff pointed blades; aloes too, with 'aloe leaf'
+  lavender: { leaf: 'lavender leaf', bark: 'green stem', form: 'leaves', heads: 12, stem: [.05, .3], n: 7, wide: .3, rise: [.5, 1.5], arch: .1, tuft: .75, girth: .012 },
+  cactus: { leaf: 'cactus spines', bark: 'cactus skin', form: 'cactus', ribs: 9 }, // ribbed columns: `spread` = how thick; arms: [[x, y, height, radius], ...] stand beside the main one
   pine: { leaf: 'pine needles', bark: 'pine bark', card: .42, dense: 1.25, clear: .3, girth: .04, droop: -.55, wild: .4, tip: .014, step: .3 },
 };
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], len = a => Math.hypot(a[0], a[1], a[2]), unit = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// the box to keep out of that holds p. `aim` = how far the plant is turned (radians), since the boxes are not turned with it
+const hits = (K, p) => { if (!K.avoid) return null; const s = Math.sin(K.aim || 0), k = Math.cos(K.aim || 0), x = p[0] * k - p[1] * s, y = p[0] * s + p[1] * k; return K.avoid.find(([a, b, c]) => x > a[0] && x < a[1] && y > b[0] && y < b[1] && p[2] > c[0] && p[2] < c[1]); };
 const cache = new Map();
 export function grow(o) {
   const key = JSON.stringify(o); if (!cache.has(key)) { if (cache.size > 80) cache.clear(); cache.set(key, make(o)); } return cache.get(key);
 }
 function make(o) {
-  const f = o.form || KINDS[o.kind].form; if (f === 'hedge') return hedge(o); if (f === 'leaves') return leafy(o); if (f === 'carpet') return carpet(o);
+  const f = o.form || KINDS[o.kind].form; if (f === 'hedge') return hedge(o); if (f === 'leaves') return leafy(o); if (f === 'carpet') return carpet(o); if (f === 'cactus') return cactus(o);
   const K = { ...KINDS[o.kind], ...o }, { height: H, spread: S } = K, D = K.depth ?? S; let s = (Math.imul(o.seed ?? 1, 2654435761) ^ 0x9e3779b9) >>> 0;
-  const R = () => { s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, ball = () => { for (;;) { const v = [R() * 2 - 1, R() * 2 - 1, R() * 2 - 1]; if (len(v) < 1) return v; } }, out = p => (K.avoid || []).some(([a, b, c]) => p[0] > a[0] && p[0] < a[1] && p[1] > b[0] && p[1] < b[1] && p[2] > c[0] && p[2] < c[1]);
+  const R = () => { s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, ball = () => { for (;;) { const v = [R() * 2 - 1, R() * 2 - 1, R() * 2 - 1]; if (len(v) < 1) return v; } }, out = p => !!hits(K, p);
   // the crown as soft balls: [centre, half sizes]
   const low = H * K.clear, mid = [K.lean?.[0] || 0, K.lean?.[1] || 0, (H + low) / 2], half = [S / 2, D / 2, (H - low) / 2], lobes = [], clumps = [];
   if (K.pads) for (const [x, y, z, r, t] of K.pads) lobes.push([[x, y, z], [r, r * .9, t ?? r * .4]]);
@@ -145,7 +152,7 @@ function leafy(o) {
   const L = K.tuft ? H * K.tuft : K.long ? S * K.long : K.heads > 1 ? S * .36 : s1 ? S * .58 : Math.max(H * 1.08, S * .58);
   heads.forEach((h, k) => { const foot = [h[0] * .25, h[1] * .25, 0]; if (h[2] > .1 && K.bark) { const m = [(foot[0] + h[0]) / 2 + (R() - .5) * .1 * H, (foot[1] + h[1]) / 2 + (R() - .5) * .1 * H, h[2] * .5], r = H * K.girth; stick(wood, foot, m, r); stick(wood, m, h, r * .8); }
     for (let i = 0; i < K.n; i++) { const f = (i + .5) / K.n, az = i * 2.39996 + R() * .5 + k, e0 = K.rise[0] + (K.rise[1] - K.rise[0]) * f + (R() - .5) * .15, l = L * (K.form === 'leaves' && K.long && K.heads === 5 ? 1 - .55 * f : .75 + R() * .35), side = [-Math.sin(az), Math.cos(az), 0], b = .82 + R() * .36, W = l * K.wide; let p = [...h], e = e0; const row = [];
-      for (let j = 0; j <= P; j++) { const d = [Math.cos(az) * Math.cos(e), Math.sin(az) * Math.cos(e), Math.sin(e)], n = unit(add([-Math.cos(az) * Math.sin(e), -Math.sin(az) * Math.sin(e), Math.cos(e)], [0, 0, .5])); row.push([p, n]); if (j < P) { p = add(p, d, l / P); e -= K.arch / P * (.8 + R() * .4); if (p[2] < .03) p[2] = .03; for (const [a, b, c] of K.avoid || []) if (p[0] > a[0] && p[0] < a[1] && p[1] > b[0] && p[1] < b[1] && p[2] > c[0] && p[2] < c[1]) { if (c[1] - p[2] < .5) p[2] = c[1] + .02; else { p = [row.at(-1)[0][0], row.at(-1)[0][1], p[2]]; e = Math.max(e, .9); } } } }
+      for (let j = 0; j <= P; j++) { const d = [Math.cos(az) * Math.cos(e), Math.sin(az) * Math.cos(e), Math.sin(e)], n = unit(add([-Math.cos(az) * Math.sin(e), -Math.sin(az) * Math.sin(e), Math.cos(e)], [0, 0, .5])); row.push([p, n]); if (j < P) { p = add(p, d, l / P); e -= K.arch / P * (.8 + R() * .4); if (p[2] < .03) p[2] = .03; const hit = hits(K, p); if (hit) { const c = hit[2]; if (c[1] - p[2] < .5) p[2] = c[1] + .02; else { p = [row.at(-1)[0][0], row.at(-1)[0][1], p[2]]; e = Math.max(e, .9); } } } }
       for (let j = 0; j < P; j++) { const v = leaves.pos.length / 3; for (const [q, u, w] of [[row[j], -.5, j], [row[j], .5, j], [row[j + 1], .5, j + 1], [row[j + 1], -.5, j + 1]]) { leaves.pos.push(...add(q[0], side, u * W)); leaves.nor.push(...q[1]); leaves.uv.push(u + .5, .004 + w / P * .992); leaves.tone.push(b, b, b, .4 + .55 * w / P); } leaves.idx.push(v, v + 1, v + 2, v, v + 2, v + 3); } } });
   const bloom = mesh(), heart = mesh(); if (K.flowers) blossom(K, R, wood, bloom, heart);
   if (!wood.idx.length) stick(wood, [0, 0, 0], [0, 0, .05], .02); return { wood, leaves, bloom, heart, proxy: standin(R, () => [(R() - .5) * S * .6, (R() - .5) * S * .6, H * (.2 + R() * .6)], S * H * .8, 14), trunk: .02, kind: { bark: 'green stem', ...K } };
@@ -156,4 +163,14 @@ function carpet(o) {
   for (let i = 0; i < N; i++) { const a = R() * 6.283, q = Math.sqrt(R()) * S / 2, x = Math.cos(a) * q, y = Math.sin(a) * q; if (q < (K.bare || 0) * (.7 + R() * .6)) continue; const w = swell(x, y), z = c * (.7 + R() * .5), top = H * (.45 + .55 * w), b = R() * 6.283, lean = .5 + R() * .9, d = [Math.cos(b) * Math.sin(lean), Math.sin(b) * Math.sin(lean), Math.cos(lean)], e = [-Math.sin(b), Math.cos(b), 0], p = [x * (1 - z / S), y * (1 - z / S), Math.max(0, top - z * Math.cos(lean)) * R()], v = .8 + R() * .35, g = (R() - .5) * .12 + (w - .5) * .1, n = unit([d[0] * .5, d[1] * .5, 1]);
     quad(leaves, [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]].map(([s, l]) => add(add(p, e, s * z), d, l * z)), n, [[0, 0], [1, 0], [1, 1], [0, 1]], [.35, .35, .95, .95].map(t => [v * (1 + g), v, v * (1 - g), t * (.6 + .4 * w)])); }
   stick(wood, [0, 0, 0], [0, 0, .05], .02); return { wood, leaves, bloom: mesh(), proxy: standin(R, () => { const a = R() * 6.283, q = Math.sqrt(R()) * S * .45; return [Math.cos(a) * q, Math.sin(a) * q, H * (.2 + R() * .5)]; }, S * S * .7, 24), trunk: .02, kind: { bark: 'green stem', ...K } };
+}
+// ribbed columns with a tuft of spines every inch along the ribs
+function cactus(o) {
+  const K = { ...KINDS[o.kind], ...o }, R = dice(K.seed), wood = mesh(), leaves = mesh(), n = K.ribs * 6, one = [1, 1, 1, .9];
+  for (const [x, y, h, r] of [[0, 0, K.height, K.spread / 2], ...(K.arms || [])]) {
+    const M = Math.max(6, Math.round(h / .3)), T = [...Array.from({ length: M }, (_, i) => i / M * (h - r)), ...[0, .25, .5, .7, .85, .95, 1].map(t => h - r + r * t)], w = T.map((z, i) => (i < M ? .9 + .1 * Math.min(1, z / (h * .3)) + (R() - .5) * .05 : Math.sqrt(Math.max(.0004, 1 - ((z - h + r) / r) ** 2)))), v0 = wood.pos.length / 3, rib = a => 1 - .24 * (1 - Math.abs(Math.cos(K.ribs * a / 2)) ** 1.3), a0 = R();
+    T.forEach((z, i) => { const up = i < M ? 0 : (z - h + r) / r; for (let k = 0; k <= n; k++) { const a = k / n * 6.28319, q = rib(a), g = (rib(a + .01) - rib(a - .01)) / .02 / q, c = [Math.cos(a + a0), Math.sin(a + a0)], N = unit([(c[0] + c[1] * g) * Math.max(.05, 1 - up), (c[1] - c[0] * g) * Math.max(.05, 1 - up), up]), t = .72 + 1.25 * (q - .76); wood.pos.push(x + c[0] * r * w[i] * q, y + c[1] * r * w[i] * q, z); wood.nor.push(...N); wood.uv.push(a * r, z); wood.tone.push(t, t, t, .35 + .5 * (q - .76) / .24); if (i && k < n) { const A = v0 + (i - 1) * (n + 1) + k, B = A + n + 1; wood.idx.push(A, A + 1, B + 1, A, B + 1, B); } } });
+    for (let k = 0; k < K.ribs; k++) for (let z = .08; z < h - r * .4; z += .085) { const a = k / K.ribs * 6.28319 + a0, i = z > h - r ? Math.sqrt(1 - ((z - h + r) / r) ** 2) : 1, d = [Math.cos(a), Math.sin(a), 0], s = [-d[1], d[0], 0], p = [x + d[0] * r * i, y + d[1] * r * i, z], l = .035 + R() * .02; for (const e of [unit(add(s, [0, 0, 1], R() - .5)), unit(add([0, 0, 1], s, R() - .5))]) quad(leaves, [add(p, e, -l), add(p, e, l), add(add(p, e, l), d, l), add(add(p, e, -l), d, l)], d, [[0, 0], [1, 0], [1, .8], [0, .8]], [one, one, one, one]); }
+  }
+  return { wood, leaves, bloom: mesh(), proxy: standin(R, () => [(R() - .5) * K.spread * .5, (R() - .5) * K.spread * .5, R() * K.height], K.spread * K.height * 2, 8), trunk: K.spread / 2, kind: K };
 }

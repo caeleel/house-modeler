@@ -19,7 +19,7 @@ const dirOf = id => { if (!ID.test(id || '')) throw Object.assign(new Error('unk
 function houseInfo(id) {
   const d = dirOf(id), src = path.join(d, 'house.js'), text = fs.existsSync(src) ? fs.readFileSync(src, 'utf8') : '', inside = n => { const q = path.join(d, n); return fs.existsSync(q) ? fs.readdirSync(q).filter(f => LISTED.test(f) && f[0] !== '.').sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; };
   const files = inside('reference'), working = inside('working').map(f => `working/${f}`); // working: pictures Claude made to work from
-  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), at: fs.statSync(d).mtimeMs };
+  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), placed: readJson(path.join(d, 'placed.json'), []), at: fs.statSync(d).mtimeMs };
 }
 // written beside the file and swapped in, so nobody ever reads half a file and a crash cannot lose the user's notes
 const save = (f, all) => { const t = path.join(path.dirname(f), `.${path.basename(f)}.tmp`); fs.writeFileSync(t, JSON.stringify(all, null, 1) + '\n'); fs.renameSync(t, f); };
@@ -63,6 +63,14 @@ function decide({ house, id, chosen, label, others }) {
   const all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}, n = new Date(), two = v => String(v).padStart(2, '0'); all[id] = { chosen, label, others, date: `${n.getFullYear()}-${two(n.getMonth() + 1)}-${two(n.getDate())}` }; save(f, all); return all[id];
 }
 
+// things the user put in from the Library, moved or took away: placed.json, a list in the order they were added. No id = a new one
+function place({ house, item, remove }) {
+  const f = path.join(dirOf(house), 'placed.json'), all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [], bad = m => { throw Object.assign(new Error(m), { code: 400 }); }, str = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 100, num = v => Number.isFinite(v) && Math.abs(v) < 1e5;
+  if (remove !== undefined) { const i = all.findIndex(p => p.id === remove); if (i < 0) bad('that is no longer there'); const [item] = all.splice(i, 1); save(f, all); return { item }; }
+  const { id, name, asset, at, z, turn = 0 } = item || {}; if (!/^[a-z0-9-]{1,60}$/.test(asset || '') || !Array.isArray(at) || at.length !== 2 || ![...at, z, turn].every(num) || !str(id ?? name)) bad('bad request');
+  let own = id; if (!own) for (let n = 1; !own || all.some(p => p.id === own); n++) own = `${name.trim()} ${n}`; const r = v => +v.toFixed(3), next = { id: own, asset, at: at.map(r), z: r(z), turn: r(((turn % 360) + 360) % 360) }, i = all.findIndex(p => p.id === own); if (i < 0) { if (all.length >= 1000) bad('that is a lot of things; ask Claude to put them in the code instead'); all.push(next); } else all[i] = { ...all[i], ...next }; save(f, all); return { item: next };
+}
+
 // renames a file in Plans. Its notes and scale move along, and so do mentions of it in the house's code and notes
 function renameFile({ house, file, name }) {
   const d = dirOf(house), i = houseInfo(house), bad = (m, code = 400) => { throw Object.assign(new Error(m), { code }); }; if (![...i.files, ...i.working].includes(file)) bad('that file is no longer there', 404);
@@ -104,7 +112,7 @@ async function command(cmd, args) {
 const body = async (q, max = 40e6) => { const a = []; let n = 0; for await (const c of q) { n += c.length; if (n > max) throw Object.assign(new Error('too large'), { code: 413 }); a.push(c); } try { return JSON.parse(Buffer.concat(a).toString() || '{}'); } catch { throw Object.assign(new Error('bad JSON'), { code: 400 }); } };
 const API = {
   'GET /api/photo': () => ({ ready: photo.ready() }), 'GET /api/houses': () => list(), 'GET /api/house': (_, u) => houseInfo(u.searchParams.get('id')), 'GET /api/version': () => ({ app: 'house-modeler', version }), 'GET /api/context': () => ({ text: contextText() }),
-  'POST /api/houses': async q => create((await body(q)).title), 'POST /api/upload': upload, 'POST /api/sheet': async q => saveSheet(await body(q)), 'POST /api/note': async q => saveNote(await body(q)), 'POST /api/decide': async q => decide(await body(q)), 'POST /api/rename': async q => renameFile(await body(q)), 'POST /api/rotate': async q => rotateSheet(await body(q)),
+  'POST /api/houses': async q => create((await body(q)).title), 'POST /api/upload': upload, 'POST /api/sheet': async q => saveSheet(await body(q)), 'POST /api/note': async q => saveNote(await body(q)), 'POST /api/decide': async q => decide(await body(q)), 'POST /api/place': async q => place(await body(q)), 'POST /api/rename': async q => renameFile(await body(q)), 'POST /api/rotate': async q => rotateSheet(await body(q)),
   'POST /api/state': async (q, u) => { const id = u.searchParams.get('client'), c = clients.get(id), s = await body(q); if (c) { c.state = s; if (s.focused || !clients.has(active)) active = id; } return {}; },
   'POST /api/reply': async (q, u) => { pending.get(u.searchParams.get('id'))?.(await body(q)); return {}; },
   'POST /api/command': async q => { const { cmd, args } = await body(q); return command(cmd, args || {}); },

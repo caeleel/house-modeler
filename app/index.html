@@ -30,12 +30,15 @@
       <div class="grp" id="gwalk"><select id="goto" aria-label="Go to"></select></div>
       <div class="grp" id="gover"><label><input type="checkbox" id="roof"> Roof</label><select id="upto" aria-label="Show levels up to"></select></div>
       <div class="grp" id="gsun"><label>Time <input type="range" id="hour" min="5" max="21" step="0.25"><output id="hourv"></output></label><label>Month <input type="range" id="day" min="0" max="11" step="1"><output id="dayv"></output></label></div>
+      <div class="grp" id="gplace"><button id="libbtn" aria-pressed="false" title="Put plants, pots and other things into the model">Library</button></div>
       <div class="grp" id="gphoto"><button id="photobtn" aria-pressed="false" title="Lifelike light, sharpest when you stand still (P)">Photo</button></div>
       <div class="grp" id="gdraw"><button id="draw" aria-pressed="false">Draw</button><button id="clear" hidden>Clear drawing</button></div>
     </div>
     <form id="ask" hidden><label for="len">How long is that line in real life?</label><div><input id="len" placeholder="24' 6&quot; or 7.5 m" autocomplete="off"><button class="primary">Set scale</button><button type="button" id="askx">Cancel</button></div><p id="asknote"></p></form>
     <form id="edit" hidden><textarea id="etext" rows="3" maxlength="2000" placeholder="What should Claude know about this spot?" aria-label="Note text"></textarea><div><button class="primary">Save</button><button type="button" id="ecancel">Cancel</button><button type="button" id="edel">Delete</button></div></form>
     <button id="clean" hidden aria-pressed="false" aria-label="Hide the controls" title="Hide the controls (H)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg></button>
+    <section id="library" aria-label="Library" hidden><header><h2>Library</h2><button id="libx" aria-label="Close the library">×</button></header><div id="assets"></div></section>
+    <div id="placing" role="status" hidden><span></span><button id="pturn">Turn</button><button id="pstop">Cancel</button><small>R turns it, Esc cancels</small></div>
     <div id="options"></div><div id="selbar" hidden></div>
   </section>
 </div>

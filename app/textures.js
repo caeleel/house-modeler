@@ -37,6 +37,11 @@ export const PATTERNS = {
   stucco: { size: [4, 4], px: [2048, 2048], bump: 1, code: `
     float cl = fbm(p, ivec2(4, 5), 71, 4), fl = fbm(p, ivec2(22, 26), 72, 3), gr = fbm(p, ivec2(330, 330), 73, 2), big = smoothstep(.62, .85, vn(p, ivec2(190, 190), 74)); h = .4 + .5 * (gr - .5) + .22 * big + .25 * (fl - .5);
     c = vec3(.86) * (1. + .1 * (cl - .5) + .08 * (fl - .5) + .3 * (gr - .5) + .05 * big);` },
+  // washed linen: a loose weave with thicker threads here and there, and the soft creases it keeps from being washed
+  linen: { size: [2, 2], px: [2048, 2048], bump: 1.6, code: `
+    vec2 w = p + .02 * (vec2(fbm(p, ivec2(5, 5), 401, 3), fbm(p, ivec2(5, 5), 402, 3)) - .5); float a = fbm(w, ivec2(5, 8), 403, 3), b = fbm(w, ivec2(13, 10), 404, 3), crease = pow(1. - abs(a * 2. - 1.), 7.) * .8 + pow(1. - abs(b * 2. - 1.), 6.) * .4, soft = fbm(p, ivec2(9, 9), 405, 3);
+    float tx = vn(p, ivec2(420, 9), 406), ty = vn(p, ivec2(9, 420), 407), slub = smoothstep(.72, .95, vn(p, ivec2(300, 14), 408)) + smoothstep(.72, .95, vn(p, ivec2(14, 300), 409)), th = tx + ty - 1.;
+    c = vec3(.8) * (1. + .09 * th + .06 * slub + .1 * (soft - .5) + .05 * crease); h = .4 + .3 * crease + .25 * (soft - .5) + .05 * th + .03 * slub;` },
   // furniture hardwood such as walnut: soft bands and short dark pores
   hardwood: { size: [2, 8], px: [1024, 2048], bump: .3, code: `
     float a = fbm(p, ivec2(60, 3), 11, 3), b = fbm(p, ivec2(6, 2), 12, 4), pore = smoothstep(.66, .82, vn(p, ivec2(300, 36), 13)), fig = sin((p.x * 7. + b * 6.) * 6.2831853);
@@ -49,6 +54,14 @@ export const PATTERNS = {
   rust: { size: [3, 3], px: [2048, 2048], bump: .45, code: `
     vec2 w = p + .05 * vec2(fbm(p, ivec2(6, 6), 301, 3), fbm(p, ivec2(6, 6), 302, 3)); float a = fbm(w, ivec2(5, 5), 303, 5), b = fbm(w, ivec2(17, 17), 304, 4), m = fbm(p, ivec2(90, 90), 305, 3), g = fbm(p, ivec2(520, 520), 306, 2), speck = smoothstep(.68, .82, vn(p, ivec2(230, 230), 307)) * smoothstep(.4, .6, b);
     c = mix(vec3(.3, .16, .1), vec3(.62, .31, .14), smoothstep(.32, .66, .6 * a + .4 * b)); c = mix(c, vec3(.8, .45, .2), .55 * smoothstep(.54, .72, .45 * b + .55 * m)); c *= (.78 + .44 * g) * (.86 + .28 * m) * (1. - .45 * speck); h = .5 + .3 * (m - .5) + .3 * (g - .5) - .2 * speck;` },
+  // corrugated metal sheets, waves 2 2/3" apart and 3/4" deep running along v: a side lap every 2 2/3 feet, a row of screws on the crests every 3 feet
+  corrugated: { size: [2.6667, 3], px: [2048, 1024], bump: 8, code: `
+    float wave = .5 + .5 * cos(p.x * 75.39822), lap = smoothstep(.0012, .0, abs(p.x - .012)), dirt = fbm(p, ivec2(9, 3), 341, 4); vec2 q = vec2(abs(fract(p.x * 6.) - .5) / 6. * 2.6667, abs(p.y - .5) * 3.); float d = length(vec2(.5 / 6. * 2.6667 - q.x, q.y)), screw = 1. - smoothstep(.016, .02, d), washer = 1. - smoothstep(.026, .03, d);
+    c = vec3(.8) * (.94 + .06 * wave) * (1. + .1 * (dirt - .5) * (1.5 - wave)); c *= 1. - .3 * lap - .18 * washer * (1. - screw) - .1 * screw; h = wave;` },
+  // a glazed pot left out in the weather: cloudy, with dark and pale runs down its sides
+  glaze: { size: [3, 3], px: [1024, 1024], bump: .2, code: `
+    vec2 w = p + vec2(.012, 0.) * (fbm(p, ivec2(7, 9), 321, 2) - .5); float cl = fbm(p, ivec2(6, 5), 322, 4), sand = fbm(p, ivec2(300, 300), 323, 2), dark = smoothstep(.52, .7, fbm(w, ivec2(26, 2), 324, 5)), pale = smoothstep(.5, .75, fbm(w, ivec2(38, 3), 325, 5));
+    c = vec3(.5, .52, .55) * (1. + .4 * (cl - .5) + .22 * (sand - .5)); c = mix(c, vec3(.78, .8, .83), .3 * pale); c *= 1. - .34 * dark; h = .5 - .15 * dark + .12 * (sand - .5);` },
   // garden soil: crumbs of every size heaped on each other, dark gaps between, a few pale bits of bark and grit
   soil: { size: [3, 3], px: [2048, 2048], bump: 4, code: `
     float lump = fbm(p, ivec2(7, 7), 201, 4), fine = fbm(p, ivec2(360, 360), 202, 2), damp = fbm(p, ivec2(5, 5), 203, 3), best = .16 + .2 * fine; c = vec3(.1, .08, .065) * (.6 + .8 * fine); h = best; vec2 wob = vec2(vn(p, ivec2(210, 210), 204), vn(p, ivec2(210, 210), 205)) - .5;
