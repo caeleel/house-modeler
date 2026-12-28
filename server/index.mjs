@@ -12,14 +12,14 @@ const ID = /^[a-z0-9][a-z0-9-]{0,60}$/, CAD = '3dm|obj|stl|ply|glb|dae|fbx|3ds|d
 const clients = new Map(), pending = new Map(); let active = null, version = Date.now(), timer = null; // clients: id -> { res, state, seen }
 const send = (c, o) => c.res.write(`data: ${JSON.stringify(o)}\n\n`), broadcast = o => { for (const c of clients.values()) send(c, o); };
 fs.mkdirSync(HOUSES, { recursive: true });
-for (const d of ['houses', 'kit']) fs.watch(path.join(root, d), { recursive: true }, (_, f) => { if (!f || /(^|[/\\])\./.test(f)) return; clearTimeout(timer); timer = setTimeout(() => { version++; broadcast({ t: 'version', version }); }, 120); });
+for (const d of ['houses', 'kit']) fs.watch(path.join(root, d), { recursive: true }, (_, f) => { if (!f || /(^|[/\\])\./.test(f)) return; const r = d === 'houses' && f.match(/^([^/\\]+)[/\\]reminders\.json$/); if (r) return broadcast({ t: 'reminders', house: r[1] }); /* no need to build the model again */ clearTimeout(timer); timer = setTimeout(() => { version++; broadcast({ t: 'version', version }); }, 120); });
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const dirOf = id => { if (!ID.test(id || '')) throw Object.assign(new Error('unknown house'), { code: 400 }); const d = path.join(HOUSES, id); if (!fs.existsSync(d)) throw Object.assign(new Error(`no house called "${id}"`), { code: 404 }); return d; };
 function houseInfo(id) {
   const d = dirOf(id), src = path.join(d, 'house.js'), text = fs.existsSync(src) ? fs.readFileSync(src, 'utf8') : '', inside = n => { const q = path.join(d, n); return fs.existsSync(q) ? fs.readdirSync(q).filter(f => LISTED.test(f) && f[0] !== '.').sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; };
   const files = inside('reference'), working = inside('working').map(f => `working/${f}`); // working: pictures Claude made to work from
-  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), placed: readJson(path.join(d, 'placed.json'), []), at: fs.statSync(d).mtimeMs };
+  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), placed: readJson(path.join(d, 'placed.json'), []), reminders: readJson(path.join(d, 'reminders.json'), []), groups: readJson(path.join(d, 'files.json'), {}), at: fs.statSync(d).mtimeMs };
 }
 // written beside the file and swapped in, so nobody ever reads half a file and a crash cannot lose the user's notes
 const save = (f, all) => { const t = path.join(path.dirname(f), `.${path.basename(f)}.tmp`); fs.writeFileSync(t, JSON.stringify(all, null, 1) + '\n'); fs.renameSync(t, f); };
@@ -67,8 +67,16 @@ function decide({ house, id, chosen, label, others }) {
 function place({ house, item, remove }) {
   const f = path.join(dirOf(house), 'placed.json'), all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [], bad = m => { throw Object.assign(new Error(m), { code: 400 }); }, str = v => typeof v === 'string' && v.trim().length > 0 && v.length <= 100, num = v => Number.isFinite(v) && Math.abs(v) < 1e5;
   if (remove !== undefined) { const i = all.findIndex(p => p.id === remove); if (i < 0) bad('that is no longer there'); const [item] = all.splice(i, 1); save(f, all); return { item }; }
-  const { id, name, asset, at, z, turn = 0 } = item || {}; if (!/^[a-z0-9-]{1,60}$/.test(asset || '') || !Array.isArray(at) || at.length !== 2 || ![...at, z, turn].every(num) || !str(id ?? name)) bad('bad request');
-  let own = id; if (!own) for (let n = 1; !own || all.some(p => p.id === own); n++) own = `${name.trim()} ${n}`; const r = v => +v.toFixed(3), next = { id: own, asset, at: at.map(r), z: r(z), turn: r(((turn % 360) + 360) % 360) }, i = all.findIndex(p => p.id === own); if (i < 0) { if (all.length >= 1000) bad('that is a lot of things; ask Claude to put them in the code instead'); all.push(next); } else all[i] = { ...all[i], ...next }; save(f, all); return { item: next };
+  const { id, name, asset, at, z, turn = 0, when } = item || {}; if (when !== undefined && !(when && typeof when === 'object' && Object.entries(when).length === 1 && Object.entries(when)[0].every(str))) bad('bad request'); if (!/^[a-z0-9-]{1,60}$/.test(asset || '') || !Array.isArray(at) || at.length !== 2 || ![...at, z, turn].every(num) || !str(id ?? name)) bad('bad request');
+  let own = id; if (!own) for (let n = 1; !own || all.some(p => p.id === own); n++) own = `${name.trim()} ${n}`; const r = v => +v.toFixed(3), next = { id: own, asset, at: at.map(r), z: r(z), turn: r(((turn % 360) + 360) % 360), ...(when && { when }) }, i = all.findIndex(p => p.id === own); if (i < 0) { if (all.length >= 1000) bad('that is a lot of things; ask Claude to put them in the code instead'); all.push(next); } else all[i] = { ...all[i], ...next }; save(f, all); return { item: next };
+}
+
+// checks a reminder off, opens it again or takes it away for good, or adds one of the user's own. What was taken away stays in reminders.json, marked, so that Claude does not bring it up again
+function remind({ house, id, to, text }) {
+  const f = path.join(dirOf(house), 'reminders.json'), all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [], bad = m => { throw Object.assign(new Error(m), { code: 400 }); }, n = new Date(), two = v => String(v).padStart(2, '0'), today = `${n.getFullYear()}-${two(n.getMonth() + 1)}-${two(n.getDate())}`;
+  if (id === undefined) { if (typeof text !== 'string' || !text.trim() || text.length > 300) bad('write the reminder first'); let k = 1; while (all.some(r => r.id === `mine-${k}`)) k++; all.push({ id: `mine-${k}`, for: 'My own', text: text.trim() }); }
+  else { const r = all.find(r => r.id === id); if (!r) bad('that reminder is no longer there'); if (!['open', 'done', 'dismissed'].includes(to)) bad('bad request'); if (to === 'dismissed') r.dismissed = today; else { delete r.dismissed; if (to === 'open') delete r.done; else r.done ??= today; } }
+  save(f, all); return { reminders: all };
 }
 
 // renames a file in Plans. Its notes and scale move along, and so do mentions of it in the house's code and notes
@@ -77,9 +85,15 @@ function renameFile({ house, file, name }) {
   const own = file.startsWith('working/'), dir = own ? 'working' : 'reference', old = path.basename(file), ext = path.extname(old); let stem = String(name || '').normalize('NFC').trim(); if (stem.toLowerCase().endsWith(ext.toLowerCase())) stem = stem.slice(0, -ext.length); stem = stem.replace(/[^\p{L}\p{N}._ ()-]/gu, '_').replace(/^[.\s]+/, '').trim().slice(0, 90).trim(); if (!stem) bad('give the file a name');
   const next = stem + ext, from = path.join(d, dir, old), to = path.join(d, dir, next), id = own ? `working/${next}` : next; if (next === old) return { file };
   if (fs.existsSync(to) && fs.statSync(to).ino !== fs.statSync(from).ino) bad(`there is already a file called "${next}"`, 409); fs.renameSync(from, to);
-  try { const f = path.join(d, 'sheets.json'), all = readJson(f, {}), moved = Object.fromEntries(Object.entries(all).map(([k, v]) => [k.slice(0, k.lastIndexOf('#')) === file ? id + k.slice(k.lastIndexOf('#')) : k, v])); if (Object.keys(all).some(k => !Object.hasOwn(moved, k))) save(f, moved); } catch (e) { fs.renameSync(to, from); throw e; }
+  try { const f = path.join(d, 'sheets.json'), all = readJson(f, {}), moved = Object.fromEntries(Object.entries(all).map(([k, v]) => [k.slice(0, k.lastIndexOf('#')) === file ? id + k.slice(k.lastIndexOf('#')) : k, v])); if (Object.keys(all).some(k => !Object.hasOwn(moved, k))) save(f, moved); const gf = path.join(d, 'files.json'), g = readJson(gf, {}); if (!own && Object.hasOwn(g, file)) save(gf, Object.fromEntries(Object.entries(g).map(([k, v]) => [k === file ? id : k, v]))); } catch (e) { fs.renameSync(to, from); throw e; }
   const at = new RegExp(`(${dir}/|["'\`(])${old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=["'\`#),;:\\s]|\\.(?:\\s|$)|$)`, 'gm'); for (const f of [d, path.join(d, 'rooms')].flatMap(q => fs.existsSync(q) ? fs.readdirSync(q).filter(f => /\.(js|md)$/.test(f)).map(f => path.join(q, f)) : [])) { const s = fs.readFileSync(f, 'utf8'), t = s.replace(at, (_, a) => a + next); if (t !== s) { const tmp = path.join(path.dirname(f), `.${path.basename(f)}.tmp`); fs.writeFileSync(tmp, t); fs.renameSync(tmp, f); } }
   return { file: id };
+}
+
+// which heading a file stands under in Plans: files.json, { file: heading }. The files themselves stay where they are. No group = not sorted
+function groupFile({ house, file, group }) {
+  const d = dirOf(house), f = path.join(d, 'files.json'), bad = m => { throw Object.assign(new Error(m), { code: 400 }); }; if (!houseInfo(house).files.includes(file)) bad('that file is no longer there'); if (typeof group !== 'string' || group.length > 40) bad('bad request');
+  const all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}; if (group.trim()) all[file] = group.trim(); else delete all[file]; save(f, all); return { groups: all };
 }
 
 // a quarter turn clockwise, as a setting (the file is not touched). size = the sheet as shown before the turn; notes turn with it
@@ -112,7 +126,7 @@ async function command(cmd, args) {
 const body = async (q, max = 40e6) => { const a = []; let n = 0; for await (const c of q) { n += c.length; if (n > max) throw Object.assign(new Error('too large'), { code: 413 }); a.push(c); } try { return JSON.parse(Buffer.concat(a).toString() || '{}'); } catch { throw Object.assign(new Error('bad JSON'), { code: 400 }); } };
 const API = {
   'GET /api/photo': () => ({ ready: photo.ready() }), 'GET /api/houses': () => list(), 'GET /api/house': (_, u) => houseInfo(u.searchParams.get('id')), 'GET /api/version': () => ({ app: 'house-modeler', version }), 'GET /api/context': () => ({ text: contextText() }),
-  'POST /api/houses': async q => create((await body(q)).title), 'POST /api/upload': upload, 'POST /api/sheet': async q => saveSheet(await body(q)), 'POST /api/note': async q => saveNote(await body(q)), 'POST /api/decide': async q => decide(await body(q)), 'POST /api/place': async q => place(await body(q)), 'POST /api/rename': async q => renameFile(await body(q)), 'POST /api/rotate': async q => rotateSheet(await body(q)),
+  'POST /api/houses': async q => create((await body(q)).title), 'POST /api/upload': upload, 'POST /api/sheet': async q => saveSheet(await body(q)), 'POST /api/note': async q => saveNote(await body(q)), 'POST /api/decide': async q => decide(await body(q)), 'POST /api/place': async q => place(await body(q)), 'POST /api/remind': async q => remind(await body(q)), 'POST /api/rename': async q => renameFile(await body(q)), 'POST /api/group': async q => groupFile(await body(q)), 'POST /api/rotate': async q => rotateSheet(await body(q)),
   'POST /api/state': async (q, u) => { const id = u.searchParams.get('client'), c = clients.get(id), s = await body(q); if (c) { c.state = s; if (s.focused || !clients.has(active)) active = id; } return {}; },
   'POST /api/reply': async (q, u) => { pending.get(u.searchParams.get('id'))?.(await body(q)); return {}; },
   'POST /api/command': async q => { const { cmd, args } = await body(q); return command(cmd, args || {}); },

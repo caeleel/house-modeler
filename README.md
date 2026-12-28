@@ -37,7 +37,7 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 - **The eye button** (H) hides all the controls, for a clean view. H or Esc brings them back.
 - **Library**: plants and pots to put into the model. Click one, then the spot where it goes; select it later to move, turn or remove it. Claude can add more.
 - **Photo** (P) traces real light as you walk, and sharpens when you stand still: soft shadows, reflections, true mirrors. It needs a Mac with Apple silicon and one setup step, `npm run setup:photo`, which downloads Intel's [Open Image Denoise](https://www.openimagedenoise.org) and builds the renderer.
-- **Choices** in the corner compare alternatives. × keeps the one showing and puts the choice away.
+- **Choices**, in the panel on the left, compare alternatives. Settle keeps the one showing and puts the choice away. **Reminders** below them list what is still to be decided, checked or passed on.
 
 ![The sample cabin from above with the roof off](docs/overview.jpg)
 
@@ -53,7 +53,7 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 
 Git ignores every house except the sample, so your plans and photos do not end up in this repo. To keep a history of a house, run `git init` inside its own folder. The server only listens on your own computer, but files Claude looks at are sent to Anthropic as part of your conversation.
 
-[CLAUDE.md](CLAUDE.md) describes the kit and how Claude works with it. `npm test` checks the kit and lighting; `npm run test:flow` runs the whole thing in a browser (once, first: `npx playwright install chromium`).
+[CLAUDE.md](CLAUDE.md) describes the kit and how Claude works with it. `npm run check -- <house>` lists problems in a model, such as walls that do not meet; `npm run test:flow` runs the whole thing in a browser (once, first: `npx playwright install chromium`).
 
 ## License
 

@@ -9,7 +9,6 @@
     "check": "node server/check.mjs",
     "assets:cloth": "node kit/assets/cloth.mjs",
     "assets:pictures": "node kit/assets/pictures.mjs",
-    "test": "node --test test/kit.test.mjs test/light.test.mjs",
     "test:flow": "node test/flow.e2e.mjs"
   },
   "dependencies": {

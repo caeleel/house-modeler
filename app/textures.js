@@ -46,6 +46,16 @@ export const PATTERNS = {
   hardwood: { size: [2, 8], px: [1024, 2048], bump: .3, code: `
     float a = fbm(p, ivec2(60, 3), 11, 3), b = fbm(p, ivec2(6, 2), 12, 4), pore = smoothstep(.66, .82, vn(p, ivec2(300, 36), 13)), fig = sin((p.x * 7. + b * 6.) * 6.2831853);
     float v = .78 + .3 * (a - .5) + .07 * fig + .35 * (b - .5) - .13 * pore; c = v * vec3(1., .97 + .02 * fig, .93 + .04 * fig); h = .6 - .4 * pore;` },
+  // oak veneer, sliced flat off the log: tall arches between nearly straight lines, in strips 6" wide laid side by side like the pages of a book, so each strip mirrors the next
+  crown: { size: [2, 4], px: [2048, 2048], bump: .25, code: `
+    float s = p.x * 4., n = floor(s), x = s - n; if (mod(n, 2.) > .5) x = 1. - x; vec2 m = vec2(x * .25, p.y); float X = (x - .47 - .08 * (vn(m, ivec2(4, 3), 71) - .5)) * .5, bend = fbm(m, ivec2(12, 4), 72, 2), jag = fbm(m, ivec2(90, 14), 73, 2) - .5, near = exp(-X * X * 90.);
+    float f = 36. * p.y + 58. * (.9 + .2 * vn(m, ivec2(4, 2), 74)) * sqrt(X * X + .0012) + 2.2 * bend + (.5 + 1.5 * near) * jag + .2 * vn(p, ivec2(8, 6), 75), l = late(f, fwidth(f)) * (.45 + .6 * vn(m, ivec2(24, 9), 76));
+    float fib = fbm(p, ivec2(520, 16), 77, 2), pore = smoothstep(.6, .8, vn(p, ivec2(640, 70), 78)) * (.25 + .75 * l), tone = fbm(m, ivec2(12, 2), 79, 3);
+    c = vec3(.94, .9, .84) * (.9 + .2 * (tone - .5) + .16 * (fib - .5) + .03 * (rnd(ivec2(int(n), 0), 80) - .5)); c *= mix(vec3(1.), vec3(.72, .58, .44), clamp(l, 0., 1.)); c *= 1. - .22 * pore; h = .55 - .3 * pore + .15 * (fib - .5);` },
+  // honed slate: dark, even, with faint clouds drawn out in one direction and a few thin pale veins
+  slate: { size: [6, 6], px: [2048, 2048], bump: .18, code: `
+    vec2 w = p + vec2(.02, .012) * (vec2(fbm(p, ivec2(4, 4), 81, 3), fbm(p, ivec2(4, 4), 82, 3)) - .5); float cl = fbm(w, ivec2(4, 7), 83, 4), st = fbm(w, ivec2(14, 60), 84, 4), sand = fbm(p, ivec2(620, 620), 85, 2), r = abs(fbm(w, ivec2(3, 5), 86, 4) - .5), vein = (1. - smoothstep(.0015, .006, r)) * smoothstep(.5, .7, vn(p, ivec2(5, 5), 87));
+    c = vec3(.6, .615, .63) * (1. + .34 * (cl - .5) + .3 * (st - .5) + .16 * (sand - .5)); c = mix(c, vec3(.92, .93, .92), .3 * vein); h = .5 + .3 * (st - .5) + .2 * (sand - .5);` },
   // softwood plywood: a sheet peeled off the log, so the rings show as big wandering loops
   plywood: { size: [4, 8], px: [2048, 2048], bump: .25, code: `
     float w = fbm(p, ivec2(5, 2), 21, 2), j = fbm(p, ivec2(34, 7), 22, 3), f = 44. * w + 2.4 * j + p.x * 6., l = late(f, fwidth(f)) * (.4 + .7 * vn(p, ivec2(7, 5), 23)), fib = fbm(p, ivec2(380, 14), 24, 2), t = fbm(p, ivec2(3, 2), 25, 3), check = smoothstep(.8, .9, vn(p, ivec2(260, 22), 26));

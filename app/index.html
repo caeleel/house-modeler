@@ -14,32 +14,32 @@
 </main>
 <div id="work" hidden>
   <header>
-    <button id="back">Houses</button><strong id="title"></strong>
+    <div class="left"><button id="sidebtn" class="icon" aria-expanded="true" aria-controls="side" title="Hide the side panel" aria-label="Hide the side panel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button><button id="back" class="quiet">Houses</button><span class="slash" aria-hidden="true">/</span><strong id="title"></strong></div>
     <nav id="tabs" role="tablist"><button role="tab" data-mode="sheets">Plans</button><button role="tab" data-mode="walk">Walk</button><button role="tab" data-mode="overview">Overview</button></nav>
     <span id="status" role="status"></span>
   </header>
-  <aside id="side"><div id="files"></div><button id="add">Add plans, photos or 3D files</button><input id="file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.3dm,.obj,.stl,.ply,.glb,.dae,.fbx,.3ds,.dwg,.dxf,.skp,.step,.stp,.iges,.igs,.ifc,.rvt" hidden><section id="notes" hidden></section><section id="next"></section></aside>
+  <aside id="side">
+    <div id="papers"><div id="files"></div><button id="add">Add plans, photos or 3D files</button><input id="file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.3dm,.obj,.stl,.ply,.glb,.dae,.fbx,.3ds,.dwg,.dxf,.skp,.step,.stp,.iges,.igs,.ifc,.rvt" hidden><section id="notes" hidden></section><section id="next"></section></div>
+    <div id="decide" hidden><section id="choices"><h2>Choices</h2><div id="options"></div></section><details id="reminders"><summary>Reminders <span id="remcount"></span></summary><div id="remlist"></div><form id="remadd"><input id="remtext" placeholder="Add a reminder" aria-label="Add a reminder" maxlength="300" autocomplete="off"><button>Add</button></form></details><details id="settled"></details></div>
+  </aside>
   <section id="stage">
     <canvas id="sheet" hidden></canvas><canvas id="view" hidden></canvas><canvas id="photo" hidden></canvas><canvas id="cad" hidden></canvas><canvas id="ink"></canvas>
     <div id="empty" hidden><h2>Add your plans to start</h2><p>Drop PDFs, photos and 3D files anywhere on this page.</p><button class="primary" id="add2">Choose files</button></div>
     <div id="kept" hidden><h2></h2><p>This kind of file cannot be shown here. It is kept with the house for the record.</p><a class="btn" download>Download</a></div>
     <div id="error" role="alert" hidden></div>
-    <div id="tools">
+    <div id="dock"><div id="tools">
       <div class="grp" id="gsheet"><button id="addnote" aria-pressed="false">Add note</button><button id="scale">Set scale</button><label><input type="checkbox" id="over"> Show model</label><button id="pprev" aria-label="Previous page">‹</button><span id="pno"></span><button id="pnext" aria-label="Next page">›</button><button id="rotate">Rotate</button><button id="fit">Fit</button></div>
       <div class="grp" id="gcad"><span id="cadinfo"></span><button id="cadtop">From above</button><button id="cadfit">Fit</button></div>
-      <div class="grp" id="gwalk"><select id="goto" aria-label="Go to"></select></div>
+      <div class="grp" id="gsun"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.8M12 19.2V21M3 12h1.8M19.2 12H21M5.6 5.6l1.3 1.3M17.1 17.1l1.3 1.3M5.6 18.4l1.3-1.3M17.1 6.9l1.3-1.3"/></svg><div><label title="Time of day"><input type="range" id="hour" aria-label="Time of day" min="5" max="21" step="0.25"><output id="hourv"></output></label><label title="Month"><input type="range" id="day" aria-label="Month" min="0" max="11" step="1"><output id="dayv"></output></label></div></div>
       <div class="grp" id="gover"><label><input type="checkbox" id="roof"> Roof</label><select id="upto" aria-label="Show levels up to"></select></div>
-      <div class="grp" id="gsun"><label>Time <input type="range" id="hour" min="5" max="21" step="0.25"><output id="hourv"></output></label><label>Month <input type="range" id="day" min="0" max="11" step="1"><output id="dayv"></output></label></div>
-      <div class="grp" id="gplace"><button id="libbtn" aria-pressed="false" title="Put plants, pots and other things into the model">Library</button></div>
-      <div class="grp" id="gphoto"><button id="photobtn" aria-pressed="false" title="Lifelike light, sharpest when you stand still (P)">Photo</button></div>
-      <div class="grp" id="gdraw"><button id="draw" aria-pressed="false">Draw</button><button id="clear" hidden>Clear drawing</button></div>
-    </div>
+      <div class="grp" id="gplace"><button id="libbtn" class="icon" aria-pressed="false" title="Library: plants, lamps and other things to put in" aria-label="Library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.6C10.3 5.2 7.6 4.6 4 4.7v13.1c3.6-.1 6.3.5 8 1.9 1.7-1.4 4.4-2 8-1.9V4.7c-3.6-.1-6.3.5-8 1.9zM12 6.6v13.1"/></svg></button><button id="photobtn" class="icon" aria-pressed="false" title="Lifelike light (P)" aria-label="Lifelike light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="10.5" r="7"/><path d="M18.3 7.4A7 7 0 1 1 7 15.4c5.6 1.2 10.3-2.3 11.3-8z" fill="currentColor" stroke="none"/><path d="M8.3 8.7c.4-1.1 1.2-1.9 2.3-2.3M6 20.7h12"/></svg></button></div>
+      <div class="grp" id="gdraw"><button id="draw" class="icon" aria-pressed="false" title="Draw on the view for Claude" aria-label="Draw"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l1-4.3L16.3 4.4a1.9 1.9 0 0 1 2.7 0l.6.6a1.9 1.9 0 0 1 0 2.7L8.8 18.5zM14.3 6.4l3.3 3.3"/></svg></button><button id="clear" class="quiet" aria-label="Clear drawing" hidden>Clear</button></div>
+    </div><button id="clean" class="icon" hidden aria-pressed="false" aria-label="Hide the controls" title="Hide the controls (H)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg></button></div>
     <form id="ask" hidden><label for="len">How long is that line in real life?</label><div><input id="len" placeholder="24' 6&quot; or 7.5 m" autocomplete="off"><button class="primary">Set scale</button><button type="button" id="askx">Cancel</button></div><p id="asknote"></p></form>
     <form id="edit" hidden><textarea id="etext" rows="3" maxlength="2000" placeholder="What should Claude know about this spot?" aria-label="Note text"></textarea><div><button class="primary">Save</button><button type="button" id="ecancel">Cancel</button><button type="button" id="edel">Delete</button></div></form>
-    <button id="clean" hidden aria-pressed="false" aria-label="Hide the controls" title="Hide the controls (H)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20 20 4"/></svg></button>
     <section id="library" aria-label="Library" hidden><header><h2>Library</h2><button id="libx" aria-label="Close the library">×</button></header><div id="assets"></div></section>
     <div id="placing" role="status" hidden><span></span><button id="pturn">Turn</button><button id="pstop">Cancel</button><small>R turns it, Esc cancels</small></div>
-    <div id="options"></div><div id="selbar" hidden></div>
+    <div id="selbar" hidden></div>
   </section>
 </div>
 <script type="module" src="/app/main.js"></script>
