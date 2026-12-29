@@ -15,18 +15,20 @@
 <div id="work" hidden>
   <header>
     <div class="left"><button id="sidebtn" class="icon" aria-expanded="true" aria-controls="side" title="Hide the side panel" aria-label="Hide the side panel"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button><button id="back" class="quiet">Houses</button><span class="slash" aria-hidden="true">/</span><strong id="title"></strong></div>
-    <nav id="tabs" role="tablist"><button role="tab" data-mode="sheets">Plans</button><button role="tab" data-mode="walk">Walk</button><button role="tab" data-mode="overview">Overview</button></nav>
+    <nav id="tabs" role="tablist"><button role="tab" data-mode="sheets">Plans</button><button role="tab" data-mode="walk">Walk</button><button role="tab" data-mode="overview">Overview</button><button role="tab" data-mode="build">Build</button></nav>
     <span id="status" role="status"></span>
   </header>
   <aside id="side">
     <div id="papers"><div id="files"></div><button id="add">Add plans, photos or 3D files</button><input id="file" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,.3dm,.obj,.stl,.ply,.glb,.dae,.fbx,.3ds,.dwg,.dxf,.skp,.step,.stp,.iges,.igs,.ifc,.rvt" hidden><section id="notes" hidden></section><section id="next"></section></div>
-    <div id="decide" hidden><section id="choices"><h2>Choices</h2><div id="options"></div></section><details id="reminders"><summary>Reminders <span id="remcount"></span></summary><div id="remlist"></div><form id="remadd"><input id="remtext" placeholder="Add a reminder" aria-label="Add a reminder" maxlength="300" autocomplete="off"><button>Add</button></form></details><details id="settled"></details></div>
+    <div id="decide" hidden><section id="choices"><h2>Choices</h2><div id="options"></div></section><details id="settled"></details></div>
+    <div id="subtabs" hidden></div>
   </aside>
   <section id="stage">
     <canvas id="sheet" hidden></canvas><canvas id="view" hidden></canvas><canvas id="photo" hidden></canvas><canvas id="cad" hidden></canvas><canvas id="ink"></canvas>
     <div id="empty" hidden><h2>Add your plans to start</h2><p>Drop PDFs, photos and 3D files anywhere on this page.</p><button class="primary" id="add2">Choose files</button></div>
     <div id="kept" hidden><h2></h2><p>This kind of file cannot be shown here. It is kept with the house for the record.</p><a class="btn" download>Download</a></div>
     <div id="error" role="alert" hidden></div>
+    <section id="lists" tabindex="-1" hidden><div><h1></h1><p id="listnote"></p><form id="remadd"><input id="remtext" maxlength="300" autocomplete="off"><button>Add</button></form><div id="remlist"></div></div></section>
     <div id="dock"><div id="tools">
       <div class="grp" id="gsheet"><button id="addnote" aria-pressed="false">Add note</button><button id="scale">Set scale</button><label><input type="checkbox" id="over"> Show model</label><button id="pprev" aria-label="Previous page">‹</button><span id="pno"></span><button id="pnext" aria-label="Next page">›</button><button id="rotate">Rotate</button><button id="fit">Fit</button></div>
       <div class="grp" id="gcad"><span id="cadinfo"></span><button id="cadtop">From above</button><button id="cadfit">Fit</button></div>

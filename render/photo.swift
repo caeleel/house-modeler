@@ -28,6 +28,7 @@ final class Canvas {
 
 final class Renderer {
   let dev: MTLDevice, queue: MTLCommandQueue, trace: MTLComputePipelineState, average: MTLComputePipelineState, carry: MTLComputePipelineState, develop: MTLComputePipelineState, oidn: OIDNDevice
+  let most = 120 // surface pictures in one scene, as `Tex` in trace.metal
   var accel: MTLAccelerationStructure?, gaps: [MTLIntersectionFunctionTable] = [], bufs: [MTLBuffer] = [], texs: [MTLTexture] = [], opaque = 0, portals = 0, sceneId = ""
   var held: MTLBuffer?, soft: MTLTexture?, softId = "", gpu = 0.0, canvases: [Canvas] = [], eye: SIMD4<Float>?, frame = 0, spare: MTLBuffer!
   init(_ source: String) throws {
@@ -46,7 +47,7 @@ final class Renderer {
     var geo: [MTLAccelerationStructureTriangleGeometryDescriptor] = []; for (from, n, solid) in [(0, op, true), (op, tris - op, false)] { let g = MTLAccelerationStructureTriangleGeometryDescriptor(); g.vertexBuffer = bufs[0]; g.vertexStride = 12; g.vertexFormat = .float3; g.indexBuffer = bufs[4]; g.indexType = .uint32; g.indexBufferOffset = n > 0 ? from * 12 : 0; g.triangleCount = n; g.opaque = solid; g.allowDuplicateIntersectionFunctionInvocation = false; geo.append(g) }
     func build(_ g: [MTLAccelerationStructureTriangleGeometryDescriptor]) throws -> MTLAccelerationStructure { let D = MTLPrimitiveAccelerationStructureDescriptor(); D.geometryDescriptors = g; let z = dev.accelerationStructureSizes(descriptor: D), a = dev.makeAccelerationStructure(size: z.accelerationStructureSize)!, s = dev.makeBuffer(length: z.buildScratchBufferSize, options: .storageModePrivate)!; try run { c in let e = c.makeAccelerationStructureCommandEncoder()!; e.build(accelerationStructure: a, descriptor: D, scratchBuffer: s, scratchBufferOffset: 0); e.endEncoding() }; return a }
     accel = try build(geo); var solid = UInt32(op); let count = dev.makeBuffer(bytes: &solid, length: 4, options: .storageModeShared)!; for t in gaps { for (i, b) in [bufs[4], bufs[2], bufs[5], bufs[6], bufs[9], bufs[0], count].enumerated() { t.setBuffer(b, offset: 0, index: i) } }; held = count
-    for t in j["textures"] as? [[Int]] ?? [] { let (w, h, at, srgb) = (t[0], t[1], t[2], t[3]); guard at + w * h * 4 <= bin.count, texs.count < 48 else { throw Fail("bad texture") }; let q = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: srgb == 1 ? .rgba8Unorm_srgb : .rgba8Unorm, width: w, height: h, mipmapped: true); q.usage = [.shaderRead]; let x = dev.makeTexture(descriptor: q)!; bin.withUnsafeBytes { p in x.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: p.baseAddress! + at, bytesPerRow: w * 4) }; texs.append(x) }
+    for t in j["textures"] as? [[Int]] ?? [] { let (w, h, at, srgb) = (t[0], t[1], t[2], t[3]); guard texs.count < most else { throw Fail("this house has more than \(most) different surface pictures") }; guard at + w * h * 4 <= bin.count else { throw Fail("bad texture") }; let q = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: srgb == 1 ? .rgba8Unorm_srgb : .rgba8Unorm, width: w, height: h, mipmapped: true); q.usage = [.shaderRead]; let x = dev.makeTexture(descriptor: q)!; bin.withUnsafeBytes { p in x.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: p.baseAddress! + at, bytesPerRow: w * 4) }; texs.append(x) }
     if !texs.isEmpty { try run { c in let e = c.makeBlitCommandEncoder()!; for t in texs where t.mipmapLevelCount > 1 { e.generateMipmaps(for: t) }; e.endEncoding() } }
     sceneId = j["id"] as? String ?? "scene"
   }
@@ -61,7 +62,7 @@ final class Renderer {
   func traceInto(_ c: MTLCommandBuffer, _ out: [MTLBuffer], _ place: MTLBuffer, _ C: Cam, _ rows: Int) {
     var C = C; grid(c, trace, MTLSize(width: Int(C.n.x), height: rows, depth: 1)) { e in
       e.setAccelerationStructure(accel, bufferIndex: 0); for (i, t) in gaps.enumerated() { e.setIntersectionFunctionTable(t, bufferIndex: 13 + i * 2) }; e.useResources([bufs[9], held!], usage: .read); for (i, b) in bufs.prefix(9).enumerated() { e.setBuffer(b, offset: 0, index: i < 8 ? i + 1 : 14) }
-      e.setTexture(soft, index: 48); e.setBytes(&C, length: MemoryLayout<Cam>.stride, index: 9); for (i, b) in out.enumerated() { e.setBuffer(b, offset: 0, index: 10 + i) }; e.setBuffer(place, offset: 0, index: 16); for i in 0..<48 { e.setTexture(texs.isEmpty ? nil : texs[min(i, texs.count - 1)], index: i) }
+      e.setTexture(soft, index: most); e.setBytes(&C, length: MemoryLayout<Cam>.stride, index: 9); for (i, b) in out.enumerated() { e.setBuffer(b, offset: 0, index: 10 + i) }; e.setBuffer(place, offset: 0, index: 16); for i in 0..<most { e.setTexture(texs.isEmpty ? nil : texs[min(i, texs.count - 1)], index: i) }
     }
   }
 

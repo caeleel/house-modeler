@@ -24,7 +24,7 @@ static float3 sky(float3 d, constant Cam &C) {
 static float3 sHash(float2 p) { float3 q = fract(float3(p.xyx) * float3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 static float sNoise(float2 p) { float2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(sHash(i).x, sHash(i + float2(1., 0.)).x, f.x), mix(sHash(i + float2(0., 1.)).x, sHash(i + 1.).x, f.x), f.y); }
 constexpr sampler rep(address::repeat, filter::linear, mip_filter::linear);
-typedef array<texture2d<float>, 48> Tex;
+typedef array<texture2d<float>, 120> Tex; // surface pictures; `most` in photo.swift is the same number, and the soft light comes after them. Metal takes 128 in all
 static float4 sTile(texture2d<float> T, float2 p, float2 size, float fp, thread float2 &s) {
   float2 px = float2(T.get_width(), T.get_height()), e = max(float2(fp), .7 * size / 2048.); float l = log2(max(max(fp * px.x / size.x, fp * px.y / size.y), 1e-4)); float4 t = T.sample(rep, p / size, level(l));
   s = float2(T.sample(rep, (p + float2(e.x, 0.)) / size, level(l)).a, T.sample(rep, (p + float2(0., e.y)) / size, level(l)).a) - t.a; s *= .0035 / max(e, .0035); return t;
@@ -93,7 +93,7 @@ static float3 choose(thread const Surf &s, float3 v, thread Rng &R, thread bool 
 }
 
 kernel void trace(primitive_acceleration_structure as [[buffer(0)]], const device packed_float3 *pos [[buffer(1)]], const device packed_float3 *nor [[buffer(2)]], const device packed_float2 *uvs [[buffer(3)]], const device uchar4 *tone [[buffer(4)]], const device uint *idx [[buffer(5)]], const device ushort *tm [[buffer(6)]], constant Mat *mats [[buffer(7)]], constant Portal *portals [[buffer(8)]], constant Cam &C [[buffer(9)]],
-  device packed_float3 *oc [[buffer(10)]], device packed_float3 *oa [[buffer(11)]], device packed_float3 *on [[buffer(12)]], Gaps near [[buffer(13)]], Gaps clear [[buffer(15)]], const device packed_float2 *luv [[buffer(14)]], device float4 *place [[buffer(16)]], texture2d<float> soft [[texture(48)]], Tex tex [[texture(0)]], uint2 at [[thread_position_in_grid]]) {
+  device packed_float3 *oc [[buffer(10)]], device packed_float3 *oa [[buffer(11)]], device packed_float3 *on [[buffer(12)]], Gaps near [[buffer(13)]], Gaps clear [[buffer(15)]], const device packed_float2 *luv [[buffer(14)]], device float4 *place [[buffer(16)]], texture2d<float> soft [[texture(120)]], Tex tex [[texture(0)]], uint2 at [[thread_position_in_grid]]) {
   uint2 g = at + uint2(0, C.m.w);  uint W = C.n.x, H = C.n.y; if (g.x >= W || g.y >= H) return; Scene S = { as, near, clear, mats, portals, C }; uint px = g.y * W + g.x; float3 sumC = 0., sumA = 0., sumN = 0.; float pixel = 2. * C.up.w / H; float4 spot = 0.;
   for (uint sm = 0; sm < C.n.w; sm++) {
     uint k = C.n.z + sm; Rng R = { mixh(px * 9781u + mixh(k * 6271u + 77u)) }; float2 j = R.two(); // soft-edged pixels: a tent about a pixel wide

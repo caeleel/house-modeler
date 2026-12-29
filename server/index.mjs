@@ -12,14 +12,14 @@ const ID = /^[a-z0-9][a-z0-9-]{0,60}$/, CAD = '3dm|obj|stl|ply|glb|dae|fbx|3ds|d
 const clients = new Map(), pending = new Map(); let active = null, version = Date.now(), timer = null; // clients: id -> { res, state, seen }
 const send = (c, o) => c.res.write(`data: ${JSON.stringify(o)}\n\n`), broadcast = o => { for (const c of clients.values()) send(c, o); };
 fs.mkdirSync(HOUSES, { recursive: true });
-for (const d of ['houses', 'kit']) fs.watch(path.join(root, d), { recursive: true }, (_, f) => { if (!f || /(^|[/\\])\./.test(f)) return; const r = d === 'houses' && f.match(/^([^/\\]+)[/\\]reminders\.json$/); if (r) return broadcast({ t: 'reminders', house: r[1] }); /* no need to build the model again */ clearTimeout(timer); timer = setTimeout(() => { version++; broadcast({ t: 'version', version }); }, 120); });
+for (const d of ['houses', 'kit']) fs.watch(path.join(root, d), { recursive: true }, (_, f) => { if (!f || /(^|[/\\])\./.test(f)) return; const r = d === 'houses' && f.match(/^([^/\\]+)[/\\](reminders|buy)\.json$/); if (r) return broadcast({ t: 'reminders', house: r[1] }); /* no need to build the model again */ clearTimeout(timer); timer = setTimeout(() => { version++; broadcast({ t: 'version', version }); }, 120); });
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const dirOf = id => { if (!ID.test(id || '')) throw Object.assign(new Error('unknown house'), { code: 400 }); const d = path.join(HOUSES, id); if (!fs.existsSync(d)) throw Object.assign(new Error(`no house called "${id}"`), { code: 404 }); return d; };
 function houseInfo(id) {
   const d = dirOf(id), src = path.join(d, 'house.js'), text = fs.existsSync(src) ? fs.readFileSync(src, 'utf8') : '', inside = n => { const q = path.join(d, n); return fs.existsSync(q) ? fs.readdirSync(q).filter(f => LISTED.test(f) && f[0] !== '.').sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; };
   const files = inside('reference'), working = inside('working').map(f => `working/${f}`); // working: pictures Claude made to work from
-  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), placed: readJson(path.join(d, 'placed.json'), []), reminders: readJson(path.join(d, 'reminders.json'), []), groups: readJson(path.join(d, 'files.json'), {}), at: fs.statSync(d).mtimeMs };
+  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), placed: readJson(path.join(d, 'placed.json'), []), reminders: readJson(path.join(d, 'reminders.json'), []), buy: readJson(path.join(d, 'buy.json'), []), groups: readJson(path.join(d, 'files.json'), {}), at: fs.statSync(d).mtimeMs };
 }
 // written beside the file and swapped in, so nobody ever reads half a file and a crash cannot lose the user's notes
 const save = (f, all) => { const t = path.join(path.dirname(f), `.${path.basename(f)}.tmp`); fs.writeFileSync(t, JSON.stringify(all, null, 1) + '\n'); fs.renameSync(t, f); };
@@ -71,12 +71,12 @@ function place({ house, item, remove }) {
   let own = id; if (!own) for (let n = 1; !own || all.some(p => p.id === own); n++) own = `${name.trim()} ${n}`; const r = v => +v.toFixed(3), next = { id: own, asset, at: at.map(r), z: r(z), turn: r(((turn % 360) + 360) % 360), ...(when && { when }) }, i = all.findIndex(p => p.id === own); if (i < 0) { if (all.length >= 1000) bad('that is a lot of things; ask Claude to put them in the code instead'); all.push(next); } else all[i] = { ...all[i], ...next }; save(f, all); return { item: next };
 }
 
-// checks a reminder off, opens it again or takes it away for good, or adds one of the user's own. What was taken away stays in reminders.json, marked, so that Claude does not bring it up again
-function remind({ house, id, to, text }) {
-  const f = path.join(dirOf(house), 'reminders.json'), all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [], bad = m => { throw Object.assign(new Error(m), { code: 400 }); }, n = new Date(), two = v => String(v).padStart(2, '0'), today = `${n.getFullYear()}-${two(n.getMonth() + 1)}-${two(n.getDate())}`;
-  if (id === undefined) { if (typeof text !== 'string' || !text.trim() || text.length > 300) bad('write the reminder first'); let k = 1; while (all.some(r => r.id === `mine-${k}`)) k++; all.push({ id: `mine-${k}`, for: 'My own', text: text.trim() }); }
-  else { const r = all.find(r => r.id === id); if (!r) bad('that reminder is no longer there'); if (!['open', 'done', 'dismissed'].includes(to)) bad('bad request'); if (to === 'dismissed') r.dismissed = today; else { delete r.dismissed; if (to === 'open') delete r.done; else r.done ??= today; } }
-  save(f, all); return { reminders: all };
+// the two lists of the Build tab, reminders.json and buy.json: checks something off, opens it again or takes it away for good, or adds one of the user's own. What was taken away stays in the file, marked, so that Claude does not bring it up again
+function remind({ house, list = 'reminders', id, to, text }) {
+  if (!['reminders', 'buy'].includes(list)) throw Object.assign(new Error('bad request'), { code: 400 }); const f = path.join(dirOf(house), `${list}.json`), all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [], bad = m => { throw Object.assign(new Error(m), { code: 400 }); }, n = new Date(), two = v => String(v).padStart(2, '0'), today = `${n.getFullYear()}-${two(n.getMonth() + 1)}-${two(n.getDate())}`;
+  if (id === undefined) { if (typeof text !== 'string' || !text.trim() || text.length > 300) bad('write something first'); let k = 1; while (all.some(r => r.id === `mine-${k}`)) k++; all.push({ id: `mine-${k}`, for: 'My own', text: text.trim() }); }
+  else { const r = all.find(r => r.id === id); if (!r) bad('that is no longer on the list'); if (!['open', 'done', 'dismissed'].includes(to)) bad('bad request'); if (to === 'dismissed') r.dismissed = today; else { delete r.dismissed; if (to === 'open') delete r.done; else r.done ??= today; } }
+  save(f, all); return { [list]: all };
 }
 
 // renames a file in Plans. Its notes and scale move along, and so do mentions of it in the house's code and notes
@@ -110,6 +110,7 @@ function contextText() {
   const L = [`House open in the viewer: ${s.house} (houses/${s.house}/).`], info = (() => { try { return houseInfo(s.house); } catch { return null; } })();
   if (info && !info.hasModel) L.push(`Nothing is modelled yet. Reference files: ${info.files.length ? info.files.map(f => `"${f}"`).join(', ') : 'none so far'}.`);
   if (s.mode === 'sheets') L.push(s.sheet ? `Looking at sheet "${s.sheet.key}", visible region [x0, y0, x1, y1] in sheet units: ${n2(s.sheet.region)}${s.sheet.ptPerFt ? '' : '; its scale is not set'}.` : s.file ? `Looking at "${s.file}" on the Plans tab, a 3D or CAD file; view_sheet shows it if its kind can be drawn.` : 'On the Plans tab with no file open.');
+  else if (s.mode === 'build') L.push(`On the Build tab, reading the ${s.list === 'buy' ? 'buy list (buy.json)' : 'reminders (reminders.json)'}.`);
   else if (s.eye) L.push(`${s.mode === 'walk' ? `Standing at ${n2(s.eye)}${s.room ? ` in ${s.room}` : ''}` : `Overview from ${n2(s.eye)}`}, looking toward ${n2(s.target)}. x right on plan, y up on plan, z height, feet.`, `Center of view: ${s.center || 'nothing'}. Time ${s.hour}h, day ${s.day} of the year.`);
   const notes = Object.entries(info?.sheets || {}).filter(([, v]) => v.notes?.length), cur = s.mode === 'sheets' && notes.find(([k]) => k === s.sheet?.key), rest = notes.filter(n => n !== cur).map(([k]) => `"${k}"`);
   if (cur) L.push(`The user's notes on this sheet, each pinned to a spot [x, y] in sheet units:\n${cur[1].notes.map((n, i) => `  ${i + 1}. at ${n2(n.at)}: ${JSON.stringify(n.text)}`).join('\n')}`); if (rest.length) L.push(`The user also wrote notes on ${rest.join(', ')} (in sheets.json; view_sheet shows them).`);

@@ -46,12 +46,24 @@ export const PATTERNS = {
   hardwood: { size: [2, 8], px: [1024, 2048], bump: .3, code: `
     float a = fbm(p, ivec2(60, 3), 11, 3), b = fbm(p, ivec2(6, 2), 12, 4), pore = smoothstep(.66, .82, vn(p, ivec2(300, 36), 13)), fig = sin((p.x * 7. + b * 6.) * 6.2831853);
     float v = .78 + .3 * (a - .5) + .07 * fig + .35 * (b - .5) - .13 * pore; c = v * vec3(1., .97 + .02 * fig, .93 + .04 * fig); h = .6 - .4 * pore;` },
+  // hardwood picked for an even look, as rift sawn oak or select walnut: fine straight grain, short pores, no dark streaks
+  quiet: { size: [2, 8], px: [2048, 2048], bump: .2, code: `
+    float w = fbm(p, ivec2(4, 1), 411, 2), a = fbm(p + vec2(.012 * w, 0.), ivec2(90, 2), 412, 3), b = fbm(p, ivec2(5, 1), 413, 3), fib = fbm(p, ivec2(420, 10), 414, 2), pore = smoothstep(.68, .84, vn(p, ivec2(380, 44), 415));
+    c = vec3(.9, .885, .865) * (1. + .15 * (a - .5) + .1 * (b - .5) + .12 * (fib - .5) - .08 * pore); h = .6 - .35 * pore + .1 * (fib - .5);` },
   // oak veneer, sliced flat off the log: tall arches between nearly straight lines, in strips 6" wide laid side by side like the pages of a book, so each strip mirrors the next
   crown: { size: [2, 4], px: [2048, 2048], bump: .25, code: `
     float s = p.x * 4., n = floor(s), x = s - n; if (mod(n, 2.) > .5) x = 1. - x; vec2 m = vec2(x * .25, p.y); float X = (x - .47 - .08 * (vn(m, ivec2(4, 3), 71) - .5)) * .5, bend = fbm(m, ivec2(12, 4), 72, 2), jag = fbm(m, ivec2(90, 14), 73, 2) - .5, near = exp(-X * X * 90.);
     float f = 36. * p.y + 58. * (.9 + .2 * vn(m, ivec2(4, 2), 74)) * sqrt(X * X + .0012) + 2.2 * bend + (.5 + 1.5 * near) * jag + .2 * vn(p, ivec2(8, 6), 75), l = late(f, fwidth(f)) * (.45 + .6 * vn(m, ivec2(24, 9), 76));
     float fib = fbm(p, ivec2(520, 16), 77, 2), pore = smoothstep(.6, .8, vn(p, ivec2(640, 70), 78)) * (.25 + .75 * l), tone = fbm(m, ivec2(12, 2), 79, 3);
     c = vec3(.94, .9, .84) * (.9 + .2 * (tone - .5) + .16 * (fib - .5) + .03 * (rnd(ivec2(int(n), 0), 80) - .5)); c *= mix(vec3(1.), vec3(.72, .58, .44), clamp(l, 0., 1.)); c *= 1. - .22 * pore; h = .55 - .3 * pore + .15 * (fib - .5);` },
+  // burl veneer: swirling figure crowded with small dark eyes, light and dark clouds, no direction and no repeat within 3'
+  burl: { size: [3, 3], px: [2560, 2560], bump: .06, code: `
+    vec2 w = p + .03 * (vec2(fbm(p, ivec2(14), 501, 3), fbm(p, ivec2(14), 502, 3)) - .5); w += .0107 * (vec2(fbm(w, ivec2(45), 503, 3), fbm(w, ivec2(45), 504, 3)) - .5);
+    float cloud = fbm(w, ivec2(10, 9), 505, 4), f = fbm(w, ivec2(24, 20), 506, 3) * 34., line = smoothstep(.25, .9, abs(fract(f) - .5) * 2.), fine = fbm(w, ivec2(225, 180), 507, 2), many = smoothstep(.44, .6, fbm(p, ivec2(12, 11), 508, 3)), eye = 0., halo = 0.;
+    for (int l = 0; l < 2; l++) { ivec2 g = ivec2(l == 0 ? 66 : 126); for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { ivec2 c0 = ivec2(floor(w * vec2(g))) + ivec2(i, j), k = ((c0 % g) + g) % g; if (rnd(k, 510 + l) > .03 + .42 * many) continue; vec2 d = w * vec2(g) - vec2(c0) - .15 - .7 * vec2(rnd(k, 512 + l), rnd(k, 514 + l)); float r = .1 + .17 * rnd(k, 516 + l), e = length(d); eye = max(eye, (1. - smoothstep(r * .5, r, e)) * (.5 + .5 * rnd(k, 518 + l))); halo = max(halo, exp(-pow((e - r * 1.9) / (r * .7), 2.)) * .6); } }
+    float g1 = fbm(w, ivec2(16, 11), 520, 3), flame = smoothstep(.2, .8, abs(fract(g1 * 13.) - .5) * 2.) * smoothstep(.2, .62, fbm(p, ivec2(12, 9), 522, 2));
+    float dark = clamp(.42 * smoothstep(.3, .72, cloud) + .3 * flame + .3 * line * (.5 + .5 * many) + .5 * eye + .35 * (fine - .5) - .2 * halo - .06, 0., 1.);
+    c = mix(vec3(1., .74, .52), vec3(.36, .17, .1), dark) * (.92 + .3 * (cloud - .5)); h = .5;` },
   // honed slate: dark, even, with faint clouds drawn out in one direction and a few thin pale veins
   slate: { size: [6, 6], px: [2048, 2048], bump: .18, code: `
     vec2 w = p + vec2(.02, .012) * (vec2(fbm(p, ivec2(4, 4), 81, 3), fbm(p, ivec2(4, 4), 82, 3)) - .5); float cl = fbm(w, ivec2(4, 7), 83, 4), st = fbm(w, ivec2(14, 60), 84, 4), sand = fbm(p, ivec2(620, 620), 85, 2), r = abs(fbm(w, ivec2(3, 5), 86, 4) - .5), vein = (1. - smoothstep(.0015, .006, r)) * smoothstep(.5, .7, vn(p, ivec2(5, 5), 87));
@@ -72,6 +84,22 @@ export const PATTERNS = {
   glaze: { size: [3, 3], px: [1024, 1024], bump: .2, code: `
     vec2 w = p + vec2(.012, 0.) * (fbm(p, ivec2(7, 9), 321, 2) - .5); float cl = fbm(p, ivec2(6, 5), 322, 4), sand = fbm(p, ivec2(300, 300), 323, 2), dark = smoothstep(.52, .7, fbm(w, ivec2(26, 2), 324, 5)), pale = smoothstep(.5, .75, fbm(w, ivec2(38, 3), 325, 5));
     c = vec3(.5, .52, .55) * (1. + .4 * (cl - .5) + .22 * (sand - .5)); c = mix(c, vec3(.78, .8, .83), .3 * pale); c *= 1. - .34 * dark; h = .5 - .15 * dark + .12 * (sand - .5);` },
+  // pottery glazes, small in scale. Dark blue cells with pale lines between them, as on a leopard's coat
+  spotglaze: { size: [.5, .5], px: [1024, 1024], bump: .05, code: `
+    vec2 w = p + .012 * (vec2(fbm(p, ivec2(16, 16), 431, 2), fbm(p, ivec2(16, 16), 432, 2)) - .5); ivec2 n = ivec2(22); float d1 = 9., d2 = 9.; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { ivec2 q = ivec2(floor(w * vec2(n))) + ivec2(i, j), k = ((q % n) + n) % n; float d = length(w * vec2(n) - vec2(q) - .1 - .8 * vec2(rnd(k, 433), rnd(k, 434))); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+    float cell = smoothstep(.1, .34, d2 - d1), cl = fbm(p, ivec2(9, 9), 435, 3); c = mix(vec3(.72, .76, .64), vec3(.1, .15, .4) * (.7 + .9 * cl), cell); h = .5;` },
+  // glaze that broke into darker patches and freckles
+  poolglaze: { size: [.5, .5], px: [1024, 1024], bump: .05, code: `
+    vec2 w = p + .06 * (vec2(fbm(p, ivec2(7, 7), 441, 3), fbm(p, ivec2(7, 7), 442, 3)) - .5); float a = fbm(w, ivec2(8, 8), 443, 4), b = fbm(p, ivec2(60, 60), 444, 2), patch_ = smoothstep(.53, .58, a + .12 * (b - .5)), fleck = smoothstep(.68, .76, vn(p, ivec2(70, 70), 445)), cl = fbm(p, ivec2(5, 5), 446, 3);
+    c = vec3(.86) * (.8 + .4 * cl); c *= mix(vec3(1.), vec3(.42, .33, .27), .85 * patch_); c *= mix(vec3(1.), vec3(.5, .42, .36), .6 * fleck); h = .5;` },
+  // two glazes stirred into each other
+  swirlglaze: { size: [.5, .5], px: [1024, 1024], bump: .05, code: `
+    vec2 w = p + .16 * (vec2(fbm(p, ivec2(4, 4), 451, 2), fbm(p, ivec2(4, 4), 452, 2)) - .5); w += .05 * (vec2(fbm(w, ivec2(9, 9), 453, 2), fbm(w, ivec2(9, 9), 454, 2)) - .5); float f = fbm(w, ivec2(6, 6), 455, 2) * 9., s = abs(fract(f) - .5) * 2., line = smoothstep(.62, .95, s), cl = fbm(p, ivec2(5, 5), 456, 3);
+    c = vec3(.86, .87, .86) * (.82 + .36 * cl); c *= mix(vec3(1.), vec3(.62, .52, .4), .8 * line); h = .5;` },
+  // raw white clay pressed and torn like coral: pores of many sizes, fine grit
+  coral: { size: [.5, .5], px: [1024, 1024], bump: .5, code: `
+    float pit = 0.; for (int l = 0; l < 2; l++) { ivec2 n = ivec2(l == 0 ? 34 : 80); for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { ivec2 q = ivec2(floor(p * vec2(n))) + ivec2(i, j), k = ((q % n) + n) % n; if (rnd(k, 461 + l) > .5) continue; float r = .18 + .3 * rnd(k, 463 + l), d = length(p * vec2(n) - vec2(q) - vec2(rnd(k, 465 + l), rnd(k, 467 + l))); pit = max(pit, (1. - smoothstep(r * .45, r, d)) * (l == 0 ? 1. : .6)); } }
+    float g = fbm(p, ivec2(50, 50), 471, 3), cl = fbm(p, ivec2(6, 6), 472, 3); c = vec3(.86, .84, .8) * (.9 + .1 * cl + .1 * g) * (1. - .14 * pit); h = clamp(.75 + .3 * (g - .5) - .6 * pit, 0., 1.);` },
   // garden soil: crumbs of every size heaped on each other, dark gaps between, a few pale bits of bark and grit
   soil: { size: [3, 3], px: [2048, 2048], bump: 4, code: `
     float lump = fbm(p, ivec2(7, 7), 201, 4), fine = fbm(p, ivec2(360, 360), 202, 2), damp = fbm(p, ivec2(5, 5), 203, 3), best = .16 + .2 * fine; c = vec3(.1, .08, .065) * (.6 + .8 * fine); h = best; vec2 wob = vec2(vn(p, ivec2(210, 210), 204), vn(p, ivec2(210, 210), 205)) - .5;
