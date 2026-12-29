@@ -203,7 +203,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     if (m.t === 'open') { try { chip = await Chip.open(); chip?.d.lost.then(i => { S = null; postMessage({ t: 'fail', why: `graphics chip lost: ${i.message}` }); }); } catch (e) { chip = null; console.warn('light on the processor:', e.message); } return postMessage({ t: 'open', ok: !!chip }); }
     if (m.t === 'stop') { S?.free(); S = null; return; }
     if (m.t === 'solve') { S?.free(); bake = m.bake; dir = m.dir; on = m.on; passes = m.passes; moves = []; sun = null; asked = []; fresh = false; try { S = new ChipSolver(m.data, chip, passes); } catch (e) { return postMessage({ t: 'fail', why: e.message }); } }
-    if (m.t === 'move') { bake = m.bake; moves.push(m.moves); }
+    if (m.t === 'move') { bake = m.bake; on = m.on; moves.push(m.moves); }
     if (m.t === 'sun') { dir = m.dir; on = m.on; sun = m.id; } if (m.t === 'once') asked.push(m); work();
   };
 }

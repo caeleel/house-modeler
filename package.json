@@ -7,7 +7,9 @@
     "start": "node server/index.mjs",
     "setup:photo": "render/setup.sh",
     "check": "node server/check.mjs",
+    "bundle": "node share/build.mjs",
     "assets:cloth": "node kit/assets/cloth.mjs",
+    "assets:towel": "node kit/assets/towel.mjs",
     "assets:pictures": "node kit/assets/pictures.mjs",
     "test:flow": "node test/flow.e2e.mjs"
   },
@@ -19,6 +21,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "playwright": "^1.63.0"
+    "esbuild": "^0.28.2",
+    "playwright": "^1.63.0",
+    "ws": "^8.23.4"
   }
 }

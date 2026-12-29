@@ -42,6 +42,12 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 
 ![The sample cabin from above with the roof off](docs/overview.jpg)
 
+## Show a house to others
+
+`npm run bundle -- <house> --title "Name to show"` packs one house into `bundles/<house>/`, a folder that needs only Node.js: no Claude, no plans, no notes or lists. Start it with `node bundles/<house>/server.cjs`; it asks for a password for guests and one for the host.
+
+Guests open the address and see what the host sees. The host opens the same address with `/host` at the end; there is one at a time, whoever comes first. A guest can disconnect to walk around alone, and reconnect. Nothing is saved. Put https in front of it for guests on other computers (the README in the folder says how): browsers allow the fast light only there. Anyone with the password can download the model, so check that you may share it.
+
 ## Where things are
 
 | Folder | |
@@ -50,6 +56,7 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 | `kit/` | The building pieces: walls, windows, doors, roofs, stairs, trees, materials |
 | `app/` | The page |
 | `server/` | The local server and Claude's tools |
+| `share/` | Packs a house for others, and the small server that goes with it |
 | `render/` | The Photo renderer, in Swift and Metal |
 
 Git ignores every house except the sample, so your plans and photos do not end up in this repo. To keep a history of a house, run `git init` inside its own folder. The server only listens on your own computer, but files Claude looks at are sent to Anthropic as part of your conversation.

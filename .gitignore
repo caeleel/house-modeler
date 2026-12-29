@@ -1,6 +1,8 @@
 node_modules/
 .DS_Store
 .viewer/
+# made by npm run bundle; holds a real house
+/bundles/
 render/bin/
 .claude/settings.local.json
 .*.tmp

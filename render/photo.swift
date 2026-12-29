@@ -77,7 +77,7 @@ final class Renderer {
       C.sky.w = 40 / max(0.5, eye?.w ?? 1) // nothing far brighter than white is worth its sparkle
       try run { traceInto($0, c.means, c.place[new], C, H) }; let t1 = Date(); c.tune(OIDN_QUALITY_FAST); oidnExecuteFilter(c.filter); try check(); let t2 = Date()
       try run { b in grid(b, carry, MTLSize(width: W, height: H, depth: 1)) { e in for (i, q) in [c.clean, c.means[1], c.means[2], c.place[new], c.light[old], c.place[old], c.light[new], c.sums[0]].enumerated() { e.setBuffer(q, offset: 0, index: i) }; e.setBytes(&T, length: MemoryLayout<Then>.stride, index: 8); e.setBuffer(c.skin[old], offset: 0, index: 9); e.setBuffer(c.skin[new], offset: 0, index: 10) } }
-      c.turn = new; c.last = C; c.era = era; c.view = ""; c.done = 0; let K = meter(c.sums[0], W, H, inside, Double(C.sunDir.y)); eye = eye == nil || fresh ? K : eye! + (K - eye!) * 0.15; return try picture(c, soften: true, c.sums[0], eye!, 0.85, ["samples": 1], t0, t1, t2)
+      c.turn = new; c.last = C; c.era = era; c.view = ""; c.done = 0; var K = meter(c.sums[0], W, H, inside, Double(C.sunDir.y)); if let e = j["exposure"] as? Double, e > 0 { K.w = Float(e); eye?.w = K.w }; eye = eye == nil || fresh ? K : eye! + (K - eye!) * 0.15; return try picture(c, soften: true, c.sums[0], eye!, 0.85, ["samples": 1], t0, t1, t2)
     }
     let id = "\(sceneId) \(C)"; if id != c.view { c.view = id; c.done = 0 }
     while c.done < want {
@@ -89,16 +89,21 @@ final class Renderer {
     let t1 = Date(); var k = 1 / Float(c.done); try run { b in for i in 0..<3 { grid(b, average, MTLSize(width: W * H, height: 1, depth: 1)) { e in e.setBuffer(c.sums[i], offset: 0, index: 0); e.setBuffer(c.means[i], offset: 0, index: 1); e.setBytes(&k, length: 4, index: 2) } } }
     let raw = j["raw"] as? Bool == true; if !raw { c.tune(c.done < 24 ? OIDN_QUALITY_BALANCED : OIDN_QUALITY_HIGH); oidnExecuteFilter(c.filter); try check() }; let img = raw ? c.means[0] : c.clean, t2 = Date()
     // brightness and white balance by the same rule as the live view (meter() in app/scene.js), which the user likes: set by the time of day, hardly by the view. Change both together
-    let K = meter(img, W, H, inside, Double(C.sunDir.y)); eye = K; return try picture(c, img, K, 0.93, ["samples": c.done], t0, t1, t2)
+    var K = meter(img, W, H, inside, Double(C.sunDir.y)); if let e = j["exposure"] as? Double, e > 0 { K.w = Float(e); eye?.w = K.w }; eye = K; return try picture(c, img, K, 0.93, ["samples": c.done], t0, t1, t2)
   }
   func picture(_ c: Canvas, soften: Bool = false, _ img: MTLBuffer, _ look: SIMD4<Float>, _ quality: Double, _ more: [String: Any], _ t0: Date, _ t1: Date, _ t2: Date) throws -> ([String: Any], Data) {
     let W = c.w, H = c.h, chip = gpu; var K = look; try run { b in grid(b, develop, MTLSize(width: W * H, height: 1, depth: 1)) { e in e.setBuffer(img, offset: 0, index: 0); e.setBuffer(c.px, offset: 0, index: 1); e.setBytes(&K, length: 16, index: 2); var z = soften ? SIMD2(UInt32(W), UInt32(H)) : SIMD2(0, 0); e.setBytes(&z, length: 8, index: 3) } }
     let cs = CGColorSpace(name: CGColorSpace.sRGB)!, g = CGContext(data: c.px.contents(), width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!, out = NSMutableData(), D = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)!; CGImageDestinationAddImage(D, g.makeImage()!, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary); CGImageDestinationFinalize(D)
     let ms = { (a: Date, b: Date) in Int(b.timeIntervalSince(a) * 1000) }; return (more.merging(["traceMs": ms(t0, t1), "gpuMs": Int(chip * 1000), "denoiseMs": ms(t1, t2), "packMs": ms(t2, Date()), "exposure": [Double(K.w), Double(K.x), Double(K.y), Double(K.z)]]) { a, _ in a }, out as Data)
   }
+  func balance(_ c: [Double], _ p: Double) -> [Double] { // the same as in app/scene.js
+    func at(_ p: Double) -> [Double] { let g = c.map { pow($0, -p) }, n = g[0] * 0.21 + g[1] * 0.72 + g[2] * 0.07; return g.map { $0 / n } }
+    func ok(_ g: [Double]) -> Bool { g.allSatisfy { $0 >= 0.7 && $0 <= 1.6 } && g[1] <= g[0] * 1.3 }
+    if ok(at(p)) { return at(p) }; var a = 0.0, b = p; for _ in 0..<12 { let m = (a + b) / 2; if ok(at(m)) { a = m } else { b = m } }; return at(a)
+  }
   func meter(_ b: MTLBuffer, _ w: Int, _ h: Int, _ inside: Bool, _ up: Double) -> SIMD4<Float> {
     let p = b.contents().assumingMemoryBound(to: Float.self); var s = 0.0, tw = 0.0, c = [0.0, 0.0, 0.0]; for y in 0..<30 { for x in 0..<48 { var m = [0.0, 0.0, 0.0]; for a in 0..<4 { for d in 0..<4 { let i = ((y * 4 + a) * h / 120 * w + (x * 4 + d) * w / 192) * 3; for k in 0..<3 { m[k] += Double(p[i + k]) / 16 } } }; let l = m[0] * 0.21 + m[1] * 0.72 + m[2] * 0.07, q = 1.2 - hypot(Double(x) / 24 - 1, Double(y) / 15 - 1) * 0.6; if !(l >= 0) { continue }; s += log(l + 0.002) * q; tw += q; for k in 0..<3 { c[k] += m[k] / (l + 0.02) * q } } }
-    let g = c.map { pow(max(0.2, $0 / tw), inside ? -0.55 : -0.12) }, n = g[0] * 0.21 + g[1] * 0.72 + g[2] * 0.07, q = min(1, max(0, (0.05 - up) / 0.2)), night = q * q * (3 - 2 * q), e0 = inside ? 11.0 : 2.0, m0 = inside ? 0.02 : 0.07, x = e0 * pow(17 / e0, night) * pow(min(5, max(0.2, exp(s / tw) / (m0 * pow(0.0045 / m0, night)))), -0.12), f = g.map { Float(min(1.7, max(0.6, $0 / n))) }; return SIMD4(f[0], f[1], f[2], Float(x))
+    let g = balance(c.map { max(0.2, $0 / tw) }, inside ? 0.55 : 0.12), q = min(1, max(0, (0.05 - up) / 0.2)), night = q * q * (3 - 2 * q), e0 = inside ? 11.0 : 2.0, m0 = inside ? 0.02 : 0.07, x = e0 * pow(17 / e0, night) * pow(min(5, max(0.2, exp(s / tw) / (m0 * pow(0.0045 / m0, night)))), -0.12), f = g.map { Float($0) }; return SIMD4(f[0], f[1], f[2], Float(x))
   }
 }
 

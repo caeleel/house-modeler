@@ -13,7 +13,7 @@ export class Light {
   clear() { this.stop(); this.now = null; this.live = 0; this.want++; this.next = null; } // another house
   keep() { this.want = this.live; this.next = null; if (this.whole) this.done(); } // the edit was taken back before its light was there
   // only doors have moved since the grids were laid out: the chip moves their pieces and traces again just the rays that pass there. false = that cannot be done now, and all has to be laid out anew
-  move(moves, on) { if (!this.chip || this.solver !== this.chip || !this.now || this.waiting || this.laying || this.next) return false; const id = this.live = ++this.want, was = this.done; this.whole = false; this.sky = { ...this.sky, on }; this.ready = new Promise(r => this.done = r); was?.(); this.chip.postMessage({ t: 'move', bake: id, moves }); return true; }
+  move(moves, on) { if (!this.chip || this.solver !== this.chip || !this.now || this.waiting || this.laying || this.next) return false; const id = this.live = ++this.want, was = this.done; this.whole = false; this.sky = { ...this.sky, on }; this.ready = new Promise(r => this.done = r); was?.(); this.chip.postMessage({ t: 'move', bake: id, moves, on }); /* on: a lamp may go with its door, as in a fridge */ return true; }
   get waiting() { return this.want !== this.live; }
   // parts as light-core wants them, with typed arrays, which are given away. `show` gets where each corner sits in the picture, and a first guess made from the light before the edit
   bake(parts, dir, lamps = [], on = [], show) {
