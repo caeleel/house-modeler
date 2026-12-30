@@ -31,14 +31,14 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 ## The page
 
 - **Plans**: your files, with notes, scale, rotation, and the model drawn over a plan. Double-click a name to rename a file. Rhino, OBJ, STL, PLY, GLB, DAE, FBX and 3DS files can be turned around in 3D.
-- **Walk**: move with WASD or the arrow keys. Hold Space to rise, let go to sink back down. Hold Ctrl to crouch, to look under a sink or into a low cabinet. Click a handle or knob to open a door, window or cabinet (Shift+click selects it instead). E switches the lamp you look at, F flips back to the last choice you compared.
+- **Walk**: move with WASD or the arrow keys. Hold Space to rise, let go to sink back down. Hold Ctrl to crouch, to look under a sink or into a low cabinet. Click a handle or knob to open a door, window or cabinet (Shift+click selects it instead). Click a wall switch to work its lights, or a lamp to switch it alone and set its brightness and color. The Wiring button shows which switch works which lights. F flips back to the last choice you compared.
 - **Overview**: the house from outside with the roof off.
 - **Time and Month** move the sun.
 - **The eye button** (H) hides all the controls, for a clean view. H or Esc brings them back.
 - **Library**: plants and pots to put into the model. Click one, then the spot where it goes; select it later to move, turn or remove it. Claude can add more.
 - **Photo** (P) traces real light as you walk, and sharpens when you stand still: soft shadows, reflections, true mirrors. It needs a Mac with Apple silicon and one setup step, `npm run setup:photo`, which downloads Intel's [Open Image Denoise](https://www.openimagedenoise.org) and builds the renderer.
 - **Choices**, in the panel on the left, compare alternatives. Settle keeps the one showing and puts the choice away.
-- **Build** holds two lists to check off: **Reminders**, what is still to be decided, checked or passed on, and the **Buy list**, everything that gets built in, with what to look at before ordering it.
+- **Build** holds two lists to check off: **Reminders**, what is still to be decided, checked or passed on, and the **Buy list**, everything that gets built in, with what to look at before ordering it. It also draws **construction documents** from the model: a lighting plan, a power plan, and the lists of lights, switches, outlets and breakers that go with them, to print or save as a PDF at 11 x 17. Under **Details** are construction details, drawings of how single spots are built, which can be saved as DXF files for AutoCAD and other CAD programs.
 
 ![The sample cabin from above with the roof off](docs/overview.jpg)
 

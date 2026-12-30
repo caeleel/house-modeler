@@ -44,7 +44,7 @@ export function plantMaterial(m, light, white, WB) {
   o.onBeforeCompile = s => {
     Object.assign(s.uniforms, { white, skyE: light.sky, groundE: light.ground, through: { value: m.through || 0 }, rugged: { value: m.bark || 0 } });
     s.vertexShader = 'attribute vec4 tone; varying vec4 vTone; varying vec2 vBark;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTone = tone; vBark = uv;');
-    s.fragmentShader = 'uniform vec3 white, skyE, groundE; uniform float through, rugged; varying vec4 vTone; varying vec2 vBark;\n' + s.fragmentShader
+    s.fragmentShader = '#define BOTH_SIDES\nuniform vec3 white, skyE, groundE; uniform float through, rugged; varying vec4 vTone; varying vec2 vBark;\n' + s.fragmentShader
       .replace('#include <map_fragment>', m.leaf ? `#include <map_fragment>
         { vec2 a = dFdx(vMapUv) * ${N}., b = dFdy(vMapUv) * ${N}.; diffuseColor.a *= 1. + .22 * max(0., .5 * log2(max(dot(a, a), dot(b, b)))); } // thin leaves would vanish in the distance
         diffuseColor.rgb *= vTone.rgb;` : `float h1 = sin(vBark.x * 44. + sin(vBark.y * 5.) * 2.) * sin(vBark.y * 9. + sin(vBark.x * 19.) * 2.), h2 = sin(vBark.x * 88. + sin(vBark.y * 13.) * 1.7); diffuseColor.rgb *= 1. + rugged * (.22 * h1 + .14 * h2);`)

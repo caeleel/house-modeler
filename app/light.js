@@ -13,7 +13,7 @@ export class Light {
   clear() { this.stop(); this.now = null; this.live = 0; this.want++; this.next = null; } // another house
   keep() { this.want = this.live; this.next = null; if (this.whole) this.done(); } // the edit was taken back before its light was there
   // only doors have moved since the grids were laid out: the chip moves their pieces and traces again just the rays that pass there. false = that cannot be done now, and all has to be laid out anew
-  move(moves, on) { if (!this.chip || this.solver !== this.chip || !this.now || this.waiting || this.laying || this.next) return false; const id = this.live = ++this.want, was = this.done; this.whole = false; this.sky = { ...this.sky, on }; this.ready = new Promise(r => this.done = r); was?.(); this.chip.postMessage({ t: 'move', bake: id, moves, on }); /* on: a lamp may go with its door, as in a fridge */ return true; }
+  move(moves, on) { if (!this.chip || this.solver !== this.chip || !this.now || this.waiting || this.laying || this.next) return false; const id = this.live = ++this.want, was = this.done; this.whole = false; this.sky = { ...this.sky, on }; this.ready = new Promise(r => this.done = r); was?.(); this.chip.postMessage({ t: 'move', bake: id, moves, on, later: this.evening?.() }); /* on: a lamp may go with its door, as in a fridge */ return true; }
   get waiting() { return this.want !== this.live; }
   // parts as light-core wants them, with typed arrays, which are given away. `show` gets where each corner sits in the picture, and a first guess made from the light before the edit
   bake(parts, dir, lamps = [], on = [], show) {
@@ -26,7 +26,7 @@ export class Light {
   }
   start(id, { luv, sig, spots, data }) {
     this.stop(); this.live = id; this.whole = false; const { dir, on } = this.sky, img = this.seed(sig, spots, data); this.now = { sig, spots, width: data.width, img, passes: 0 }; if (!data.n) { this.whole = true; this.done(); return { luv, width: data.width, height: Math.max(1, data.height), img }; }
-    const size = { width: data.width, height: data.height }; if (this.chip) { this.solver = this.chip; this.chip.postMessage({ t: 'solve', data, dir, on, passes: this.passes = CHIP_PASSES, bake: id }, transfer(data)); return { luv, ...size, img }; }
+    const size = { width: data.width, height: data.height }; if (this.chip) { this.solver = this.chip; this.chip.postMessage({ t: 'solve', data, dir, on, later: this.evening?.(), passes: this.passes = CHIP_PASSES, bake: id }, transfer(data)); return { luv, ...size, img }; }
     this.passes = PASSES; const S = this.solver = worker(), n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2)), jobs = []; let pass = 0, left = 0, bad = null; const idle = []; this.workers = [S]; S.postMessage({ t: 'solve', data, dir, on }); S.postMessage({ t: 'sun', dir, on, id: this.sunId });
     const plan = p => { for (let i = 0; i < data.n; i += CHUNK) { jobs.push({ t: 'job', pass: p, from: i, to: Math.min(data.n, i + CHUNK) }); left++; } }, go = () => { while (idle.length && jobs.length) idle.pop().postMessage(jobs.shift()); }; plan(0);
     S.onmessage = ({ data: m }) => { if (m.t === 'bad') { bad = m.bad; for (const w of tr) w.postMessage({ t: 'skip', bad, spot: m.spot }); for (pass = 1; pass < PASSES; pass++) plan(pass); return go(); } this.got(m); };
@@ -43,6 +43,6 @@ export class Light {
       for (let y = 0; y < H; y++) { const to = ((Y + y) * data.width + X) * 4; if (a && a[2] === W && a[3] === H) { const from = ((a[1] + y) * o.width + a[0]) * 4; img.set(o.img.subarray(from, from + W * 4), to); continue; } for (let x = 0; x < W; x++) { const q = a ? ((a[1] + Math.round(y / Math.max(1, H - 1) * (a[3] - 1))) * o.width + a[0] + Math.round(x / Math.max(1, W - 1) * (a[2] - 1))) * 4 : j; for (let c = 0; c < 4; c++) img[to + x * 4 + c] = o.img[q + c]; } } }); return img;
   }
   async settled(ms = 15000) { const end = performance.now() + ms; let r; do { r = this.ready; await Promise.race([r, new Promise(f => setTimeout(f, Math.max(0, end - performance.now())))]); } while (r !== this.ready && performance.now() < end); } // an edit meanwhile starts a new wait
-  sun(dir, on = []) { this.sky = { dir, on }; this.sunId++; this.solver?.postMessage({ t: 'sun', dir, on, id: this.sunId }); }
+  sun(dir, on = []) { this.sky = { dir, on }; this.sunId++; this.solver?.postMessage({ t: 'sun', dir, on, later: this.evening?.(), id: this.sunId }); }
   once(dir, on = []) { return !this.live ? Promise.resolve(null) : new Promise(r => { const id = ++this.sunId + 1e6; this.onces.set(id, r); this.solver.postMessage({ t: 'once', dir, on, id }); }); } // the light at another time, without changing the view
 }

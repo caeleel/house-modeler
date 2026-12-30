@@ -169,10 +169,10 @@ export class ChipSolver extends Solver {
     else { this.put(8, boxes); await this.go('rayWork', { pass, far: this.dirt.length }); } }
   settle() { if (this.todo.length || !this.dirt.length) return; this.dirt = []; this.old = null; this.force.fill(0); } // the light has been added up with all of that
   sendNodes(known) { const { D } = this, f = new Float32Array(this.nodeData), u = new Uint32Array(this.nodeData); this.each((i, x, y, nx, ny) => { const o = i * 16; for (let k = 0; k < 3; k++) { f[o + k] = D.P[i * 3 + k]; f[o + 4 + k] = D.N[i * 3 + k]; f[o + 8 + k] = D.U[i * 3 + k]; f[o + 12 + k] = D.V[i * 3 + k]; } u[o + 3] = D.chart[i]; u[o + 7] = D.has[i] && !(known && this.bad[i] >= 90) ? 1 | (D.spot[i] ? 2 : 0) | (this.force?.[i] ? 4 : 0) : 0; u[o + 11] = nx | ny << 16; u[o + 15] = x | y << 16; }); this.chip.d.queue.writeBuffer(this.buf[3], 0, this.nodeData); }
-  // a step for all nodes, in portions of some 10 thousandths of a second, so that the page, which draws with the same chip, stays smooth
+  // a step for all nodes, in portions of some 10 thousandths of a second, so that the page, which draws with the same chip, stays smooth. Never under 8192 nodes: the time measured holds the wait for the page's own picture, and at night, with its spotlights, that made the portions ever smaller and the light take half a minute
   async go(kind, o = {}) {
     const d = this.chip.d, n = this.D.n, p = new ArrayBuffer(112), u = new Uint32Array(p), f = new Float32Array(p), F = this.fix; u.set([n, 0, o.pass || 0, F.np, F.glass, F.hasGlass, o.first || 0, o.stride || 1, 0, o.samples || 0, o.far || 0, o.close || 0]); [o.a, o.b, o.c, o.d].forEach((v, k) => v && f.set(v, 12 + k * 4));
-    for (let from = 0; from < n;) { if (this.gone) throw new Error('stopped'); const many = Math.min(n - from, 65535 * 64, Math.max(1024, Math.min(n, (this.rate[kind] || 200) * 10) & ~63)); u[1] = from; u[8] = many; d.queue.writeBuffer(this.buf[0], 0, p); const c = d.createCommandEncoder(), q = c.beginComputePass(); q.setPipeline(this.chip.pipes[kind]); q.setBindGroup(0, this.sets[kind]); q.dispatchWorkgroups(Math.ceil(many / 64)); q.end(); const t = performance.now(); d.queue.submit([c.finish()]); await d.queue.onSubmittedWorkDone(); const r = many / Math.max(.3, performance.now() - t); this.rate[kind] = this.rate[kind] ? Math.min(this.rate[kind] * 3, r) : r; from += many; }
+    for (let from = 0; from < n;) { if (this.gone) throw new Error('stopped'); const many = Math.min(n - from, 65535 * 64, Math.max(8192, Math.min(n, (this.rate[kind] || 200) * 10) & ~63)); u[1] = from; u[8] = many; d.queue.writeBuffer(this.buf[0], 0, p); const c = d.createCommandEncoder(), q = c.beginComputePass(); q.setPipeline(this.chip.pipes[kind]); q.setBindGroup(0, this.sets[kind]); q.dispatchWorkgroups(Math.ceil(many / 64)); q.end(); const t = performance.now(); d.queue.submit([c.finish()]); await d.queue.onSubmittedWorkDone(); const r = many / Math.max(.3, performance.now() - t); this.rate[kind] = this.rate[kind] ? Math.min(this.rate[kind] * 3, r) : r; from += many; }
   }
   async read(b, n, T = Float32Array) { if (this.gone) throw new Error('stopped'); const d = this.chip.d, c = d.createCommandEncoder(); c.copyBufferToBuffer(this.buf[b], 0, this.back, 0, n * 4); d.queue.submit([c.finish()]); await this.back.mapAsync(G.GPUMapMode.READ, 0, n * 4); const o = new T(this.back.getMappedRange(0, n * 4).slice(0)); this.back.unmap(); return o; }
   put(b, a) { this.chip.d.queue.writeBuffer(this.buf[b], 0, a); }
@@ -189,19 +189,21 @@ const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 
 // ---------- the worker: one that stays, for all edits. Between two portions of work it looks at what the page wants now
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope && self.name === 'light-gpu') {
-  let chip = null, S = null, bake = 0, dir = null, on = [], passes = 0, sun = null, fresh = false, asked = [], busy = false, moves = [];
-  const send = async (s, id, extra, opts) => { s.on = extra.on || on; await s.solve(daylight(extra.dir || dir), opts); const img = await s.picture(); s.settle(); if (s === S) postMessage({ bake: id, img, passes: s.passes.length, ...extra }, [img.buffer]); };
+  let chip = null, S = null, bake = 0, dir = null, on = [], passes = 0, sun = null, fresh = false, asked = [], busy = false, moves = [], later = [];
+  const send = async (s, id, extra, opts) => { s.on = extra.on || on; await s.solve(daylight(extra.dir || dir), opts); const img = await s.picture(); if (s === S) postMessage({ bake: id, img, passes: s.passes.length, ...extra }, [img.buffer]); if (s.old && !s.todo.length) for (let l = 0; l < s.old.length; l++) if (s.old[l] && later[l] && !s.lit?.[l]) (s.lit ||= [])[l] = await s.lampTo(l); /* lamps that are off now: a door moved, so only what passes there is new */ s.settle(); };
+  // Nothing else to do: work out what the lamps that are off now will light in the evening (`later`: as `on`, for the night), one at a time, so that dusk only takes adding up. False when all is ready
+  const ready = async s => { if (!s.passes.length || !later.some(Boolean)) return false; s.lit ||= []; const l = later.findIndex((v, i) => v && !s.lit[i]); if (l >= 0) { s.lit[l] = await s.lampTo(l); return true; } const key = later.map(String).join(); if (s.evening === key && s.glowed) return false; s.on = later; await s.drive(s.lamplight()); s.glowed ||= new Map(); s.evening = key; return true; };
   const work = async () => { if (busy) return; busy = true; try { while (S) { while (moves.length) S.shift(moves.shift()); const s = S, id = bake; try {
     if (s.todo.length) { await s.redo(s.todo.shift()); if (!s.todo.length) { fresh = true; if (!moves.length && s.passes.length < passes) await send(s, id, { final: false }); } }
     else if (!s.passes.length) { await s.trace(0); fresh = true; }
     else if (asked.length) { const q = asked.shift(), E = s.E.slice(), e = s.err; await send(s, id, { dir: q.dir, on: q.on, once: q.id }, { bounces: 10 }); s.E.set(E); s.err = e; }
     else if (sun !== null) { const q = sun; sun = null; fresh = true; await send(s, id, { sun: q, final: false }, { samples: 1, bounces: 3 }); await new Promise(r => setTimeout(r, 0)); }
     else if (s.passes.length < passes) { await s.trace(s.passes.length); fresh = true; if ([2, 5].includes(s.passes.length)) { await send(s, id, { final: false }); } }
-    else if (fresh) { fresh = false; await send(s, id, { final: true }); } else break;
+    else if (fresh) { fresh = false; await send(s, id, { final: true }); } else if (!await ready(s)) break;
   } catch (e) { if (s === S) throw e; } } } catch (e) { postMessage({ t: 'fail', why: String(e?.message || e) }); S = null; } busy = false; };
   onmessage = async ({ data: m }) => {
     if (m.t === 'open') { try { chip = await Chip.open(); chip?.d.lost.then(i => { S = null; postMessage({ t: 'fail', why: `graphics chip lost: ${i.message}` }); }); } catch (e) { chip = null; console.warn('light on the processor:', e.message); } return postMessage({ t: 'open', ok: !!chip }); }
-    if (m.t === 'stop') { S?.free(); S = null; return; }
+    if (m.t === 'stop') { S?.free(); S = null; return; } if (m.later) later = m.later;
     if (m.t === 'solve') { S?.free(); bake = m.bake; dir = m.dir; on = m.on; passes = m.passes; moves = []; sun = null; asked = []; fresh = false; try { S = new ChipSolver(m.data, chip, passes); } catch (e) { return postMessage({ t: 'fail', why: e.message }); } }
     if (m.t === 'move') { bake = m.bake; on = m.on; moves.push(m.moves); }
     if (m.t === 'sun') { dir = m.dir; on = m.on; sun = m.id; } if (m.t === 'once') asked.push(m); work();
