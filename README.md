@@ -44,6 +44,8 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 
 ## Show a house to others
 
+To use the whole viewer from another computer, set a password with `npm run password`, then point a tunnel at it, such as `ngrok http 5180`. Without a password it only answers on its own computer. Whoever has the password can see and change every house. `npm run password -- off` closes it again.
+
 `npm run bundle -- <house> --title "Name to show"` packs one house into `bundles/<house>/`, a folder that needs only Node.js: no Claude, no plans, no notes or lists. Start it with `node bundles/<house>/server.cjs`; it asks for a password for guests and one for the host.
 
 Guests open the address and see what the host sees. The host opens the same address with `/host` at the end; there is one at a time, whoever comes first. A guest can disconnect to walk around alone, and reconnect. Nothing is saved. Put https in front of it for guests on other computers (the README in the folder says how): browsers allow the fast light only there. Anyone with the password can download the model, so check that you may share it.

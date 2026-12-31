@@ -1,25 +1,31 @@
 // The local viewer server: serves the page, stores uploads, tells pages when files change, and relays requests from
-// Claude Code (server/mcp.mjs, server/hook.mjs) to the open page. Listens on this computer only.
+// Claude Code (server/mcp.mjs, server/hook.mjs) to the open page. Listens on this computer only; what comes in through a tunnel needs the password (auth.mjs).
 import { photoStudio } from './photo.mjs';
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { execFile } from 'child_process'; import { promisify } from 'util'; import { fileURLToPath } from 'url'; import { randomUUID } from 'crypto';
-import { sheetGeometry } from './pdf.mjs';
+import { sheetGeometry } from './pdf.mjs'; import { admit } from './auth.mjs'; import { history, change, show, infoAt, branchOf } from './history.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), HOUSES = path.join(root, 'houses'), PORT = +(process.env.PORT || 5180), run = promisify(execFile);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf' };
 const MOUNTS = [['/lib/three/addons/', 'node_modules/three/examples/jsm'], ['/lib/three/', 'node_modules/three/build'], ['/lib/pdfjs/', 'node_modules/pdfjs-dist'], ['/lib/rhino3dm/', 'node_modules/rhino3dm'], ['/app/', 'app'], ['/kit/', 'kit'], ['/houses/', 'houses']];
 const ID = /^[a-z0-9][a-z0-9-]{0,60}$/, CAD = '3dm|obj|stl|ply|glb|dae|fbx|3ds|dwg|dxf|skp|step|stp|iges|igs|ifc|rvt', LISTED = new RegExp(`\\.(pdf|png|jpe?g|webp|${CAD})$`, 'i'), ADDABLE = new RegExp(`^\\.(pdf|png|jpe?g|webp|heic|heif|${CAD})$`); // the page draws some CAD kinds (app/cad.js) and only keeps the others
 
-const clients = new Map(), pending = new Map(); let active = null, version = Date.now(), timer = null; // clients: id -> { res, state, seen }
+const clients = new Map(), pending = new Map(); let active = null, version = Date.now(), timer = null; const bookTimers = new Map(), sweeps = new Map(), gitTimers = new Map(); // clients: id -> { res, state, seen }
 const send = (c, o) => c.res.write(`data: ${JSON.stringify(o)}\n\n`), broadcast = o => { for (const c of clients.values()) send(c, o); };
 fs.mkdirSync(HOUSES, { recursive: true });
-for (const d of ['houses', 'kit']) fs.watch(path.join(root, d), { recursive: true }, (_, f) => { if (!f || /(^|[/\\])\./.test(f)) return; const r = d === 'houses' && f.match(/^([^/\\]+)[/\\](reminders|buy|lights)\.json$/); if (r) return broadcast({ t: r[2] === 'lights' ? 'lights' : 'reminders', house: r[1] }); /* no need to build the model again */ clearTimeout(timer); timer = setTimeout(() => { version++; broadcast({ t: 'version', version }); }, 120); });
+for (const d of ['houses', 'kit']) fs.watch(path.join(root, d), { recursive: true }, (_, f) => { const g = d === 'houses' && f?.match(/^([^/\\]+)[/\\]\.git[/\\]logs[/\\]HEAD$/); if (g) { clearTimeout(gitTimers.get(g[1])); gitTimers.set(g[1], setTimeout(() => broadcast({ t: 'history', house: g[1] }), 200)); return; } if (!f || /(^|[/\\])\./.test(f)) return; const r = d === 'houses' && f.match(/^([^/\\]+)[/\\](reminders|buy|lights)\.json$/); if (d === 'houses' && /^[^/\\]+[/\\]photobook([/\\]|$)/.test(f)) { const house = f.split(/[/\\]/)[0]; clearTimeout(bookTimers.get(house)); bookTimers.set(house, setTimeout(() => broadcast({ t: 'photobook', house }), 120)); return; } if (r) return broadcast({ t: r[2] === 'lights' ? 'lights' : 'reminders', house: r[1] }); /* no need to build the model again */ clearTimeout(timer); timer = setTimeout(() => { version++; broadcast({ t: 'version', version }); }, 120); });
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const dirOf = id => { if (!ID.test(id || '')) throw Object.assign(new Error('unknown house'), { code: 400 }); const d = path.join(HOUSES, id); if (!fs.existsSync(d)) throw Object.assign(new Error(`no house called "${id}"`), { code: 404 }); return d; };
 function houseInfo(id) {
   const d = dirOf(id), src = path.join(d, 'house.js'), text = fs.existsSync(src) ? fs.readFileSync(src, 'utf8') : '', inside = n => { const q = path.join(d, n); return fs.existsSync(q) ? fs.readdirSync(q).filter(f => LISTED.test(f) && f[0] !== '.').sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []; };
   const files = inside('reference'), working = inside('working').map(f => `working/${f}`); // working: pictures Claude made to work from
-  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), placed: readJson(path.join(d, 'placed.json'), []), lights: readJson(path.join(d, 'lights.json'), {}), reminders: readJson(path.join(d, 'reminders.json'), []), buy: readJson(path.join(d, 'buy.json'), []), groups: readJson(path.join(d, 'files.json'), {}), at: fs.statSync(d).mtimeMs };
+  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files, working, hasModel: /\bwall\(/.test(text) || fs.existsSync(path.join(d, 'rooms')) && fs.readdirSync(path.join(d, 'rooms')).some(f => /\.js$/.test(f) && /\bwall\(/.test(fs.readFileSync(path.join(d, 'rooms', f), 'utf8'))), sheets: readJson(path.join(d, 'sheets.json'), {}), decisions: readJson(path.join(d, 'decisions.json'), {}), placed: readJson(path.join(d, 'placed.json'), []), lights: readJson(path.join(d, 'lights.json'), {}), colors: readJson(path.join(d, 'colors.json'), {}), reminders: readJson(path.join(d, 'reminders.json'), []), buy: readJson(path.join(d, 'buy.json'), []), groups: readJson(path.join(d, 'files.json'), {}), photobook: shots(id), at: fs.statSync(d).mtimeMs };
+}
+// the same for an older version of it, read out of git: id = house@version
+async function houseThen(id, at) {
+  const g = await infoAt(dirOf(id), at), inside = n => g.names.filter(f => f.startsWith(`${n}/`) && f.indexOf('/') === f.lastIndexOf('/') && LISTED.test(f) && f[n.length + 1] !== '.').map(f => f.slice(n.length + 1)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), J = g.json;
+  const [text, rooms, sheets, decisions, placed, lights, reminders, buy, groups, book, colors] = await Promise.all([g.text('house.js'), Promise.all(g.names.filter(f => /^rooms\/[^/]+\.js$/.test(f)).map(g.text)), J('sheets.json', {}), J('decisions.json', {}), J('placed.json', []), J('lights.json', {}), J('reminders.json', []), J('buy.json', []), J('files.json', {}), J('photobook/photobook.json', []), J('colors.json', {})]);
+  return { id, title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id, files: inside('reference'), working: inside('working').map(f => `working/${f}`), hasModel: [text, ...rooms].some(t => /\bwall\(/.test(t)), sheets, decisions, placed, lights, colors, reminders, buy, groups, photobook: Array.isArray(book) ? book.filter(f => SHOT.test(f) && g.names.includes(`photobook/${f}`)) : [], at: 0 };
 }
 // written beside the file and swapped in, so nobody ever reads half a file and a crash cannot lose the user's notes
 const save = (f, all) => { const t = path.join(path.dirname(f), `.${path.basename(f)}.tmp`); fs.writeFileSync(t, JSON.stringify(all, null, 1) + '\n'); fs.renameSync(t, f); };
@@ -63,6 +69,12 @@ function decide({ house, id, chosen, label, others }) {
   const all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}, n = new Date(), two = v => String(v).padStart(2, '0'); all[id] = { chosen, label, others, date: `${n.getFullYear()}-${two(n.getMonth() + 1)}-${two(n.getDate())}` }; save(f, all); return all[id];
 }
 
+// the user's own color for a material: colors.json, { "zinc": "#5b6166" }. No color = back to the one in the code
+function tint({ house, mat, color }) {
+  const f = path.join(dirOf(house), 'colors.json'); if (typeof mat !== 'string' || !mat.trim() || mat.length > 100 || mat === '__proto__' || color != null && !/^#[0-9a-f]{6}$/.test(color)) throw Object.assign(new Error('bad request'), { code: 400 });
+  const all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}; if (color) all[mat] = color; else delete all[mat]; save(f, all); return { colors: all };
+}
+
 // how the user set a lamp: lights.json, { "object fridge": .6 }, times its power in the code, or { level, kelvin } with another color temperature too. As in the code takes the entry out
 function dim({ house, id, level, kelvin }) {
   const f = path.join(dirOf(house), 'lights.json'); if (typeof id !== 'string' || !id.trim() || id.length > 200 || id === '__proto__' || !(level >= .05 && level <= 20) || kelvin != null && !(kelvin >= 1800 && kelvin <= 5000)) throw Object.assign(new Error('bad request'), { code: 400 });
@@ -96,6 +108,23 @@ function renameFile({ house, file, name }) {
   return { file: id };
 }
 
+// the photobook: pictures the user snapped, in photobook/, and photobook.json there, the list of them in the order they print. What was taken off the list is deleted a minute later, so it can be undone until then
+const SHOT = /^\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d(-\d+)?\.jpg$/, bookOf = house => path.join(dirOf(house), 'photobook');
+function shots(house) { const d = bookOf(house), l = readJson(path.join(d, 'photobook.json'), []); return Array.isArray(l) ? l.filter(f => SHOT.test(f) && fs.existsSync(path.join(d, f))) : []; }
+// saving or changing branches first deletes the photos that were taken off the list, so they do not end up in a version
+async function past(b) { const d = dirOf(b.house); if (sweeps.has(b.house)) { clearTimeout(sweeps.get(b.house)); sweeps.delete(b.house); drop(b.house); } await change(d, b); if (b.what === 'switch' || b.from) await new Promise(r => setTimeout(r, 500)); /* until the watcher has told the pages about the new files */ return history(d); }
+function sweep(house) { clearTimeout(sweeps.get(house)); sweeps.set(house, setTimeout(() => { sweeps.delete(house); drop(house); }, 60000)); }
+function drop(house) { try { const d = bookOf(house), keep = JSON.parse(fs.readFileSync(path.join(d, 'photobook.json'), 'utf8')); if (Array.isArray(keep)) for (const f of fs.readdirSync(d)) if (SHOT.test(f) && !keep.includes(f)) fs.rmSync(path.join(d, f), { force: true }); } catch (e) { console.error(e.message); } }
+async function snap(q, u) {
+  const house = u.searchParams.get('house'), d = bookOf(house), img = await raw(q, 40e6); if (img[0] !== 0xff || img[1] !== 0xd8) throw Object.assign(new Error('that is not a picture'), { code: 400 }); fs.mkdirSync(d, { recursive: true });
+  const n = new Date(), two = v => String(v).padStart(2, '0'), stem = `${n.getFullYear()}-${two(n.getMonth() + 1)}-${two(n.getDate())} ${[n.getHours(), n.getMinutes(), n.getSeconds()].map(two).join('.')}`; let f = `${stem}.jpg`; for (let i = 2; fs.existsSync(path.join(d, f)); i++) f = `${stem}-${i}.jpg`;
+  const t = path.join(d, `.${f}.tmp`); fs.writeFileSync(t, img); fs.renameSync(t, path.join(d, f)); save(path.join(d, 'photobook.json'), [...shots(house), f]); return { photobook: shots(house) };
+}
+function arrange({ house, order }) {
+  const d = bookOf(house); if (!Array.isArray(order) || new Set(order).size !== order.length || !order.every(f => typeof f === 'string' && SHOT.test(f))) throw Object.assign(new Error('bad request'), { code: 400 }); if (!order.every(f => fs.existsSync(path.join(d, f)))) throw Object.assign(new Error('that photo is no longer there'), { code: 409 });
+  fs.mkdirSync(d, { recursive: true }); save(path.join(d, 'photobook.json'), order); sweep(house); return { photobook: shots(house) };
+}
+
 // which heading a file stands under in Plans: files.json, { file: heading }. The files themselves stay where they are. No group = not sorted
 function groupFile({ house, file, group }) {
   const d = dirOf(house), f = path.join(d, 'files.json'), bad = m => { throw Object.assign(new Error(m), { code: 400 }); }; if (!houseInfo(house).files.includes(file)) bad('that file is no longer there'); if (typeof group !== 'string' || group.length > 40) bad('bad request');
@@ -113,15 +142,16 @@ function rotateSheet({ house, key, size }) {
 const n2 = v => Array.isArray(v) ? `[${v.map(n2).join(', ')}]` : typeof v === 'number' ? +v.toFixed(2) : v;
 function contextText() {
   const s = clients.get(active)?.state; if (!s) return 'No viewer page is open.'; if (!s.house) return 'The viewer is open on the list of houses.';
-  const L = [`House open in the viewer: ${s.house} (houses/${s.house}/).`], info = (() => { try { return houseInfo(s.house); } catch { return null; } })();
+  const L = [`House open in the viewer: ${s.house} (houses/${s.house}/).`, ...branchOf(path.join(HOUSES, s.house)) ? [`Git branch of the house: ${branchOf(path.join(HOUSES, s.house))}.`] : [], ...s.past ? [`The page is showing an OLDER saved version from its history (${new Date(s.past.at).toLocaleString('en-US')}, ${JSON.stringify(s.past.text)}, commit ${s.past.hash}), not the files on disk; edits show only after the user presses "Back to now".`] : []], info = (() => { try { return houseInfo(s.house); } catch { return null; } })();
   if (info && !info.hasModel) L.push(`Nothing is modelled yet. Reference files: ${info.files.length ? info.files.map(f => `"${f}"`).join(', ') : 'none so far'}.`);
   if (s.mode === 'sheets') L.push(s.sheet ? `Looking at sheet "${s.sheet.key}", visible region [x0, y0, x1, y1] in sheet units: ${n2(s.sheet.region)}${s.sheet.ptPerFt ? '' : '; its scale is not set'}.` : s.file ? `Looking at "${s.file}" on the Plans tab, a 3D or CAD file; view_sheet shows it if its kind can be drawn.` : 'On the Plans tab with no file open.');
   else if (s.mode === 'build') L.push(`On the Build tab, reading the ${s.list === 'buy' ? 'buy list (buy.json)' : /^D\d/.test(s.list) ? `construction detail ${s.list.slice(1)} (details.js in the house's folder, drawn by kit/detail.js)` : /^[A-Z]\d/.test(s.list) ? `construction document ${s.list} (app/drawings.js, drawn from the model)` : 'reminders (reminders.json)'}.`);
-  else if (s.eye) L.push(`${s.mode === 'walk' ? `Standing at ${n2(s.eye)}${s.room ? ` in ${s.room}` : ''}` : `Overview from ${n2(s.eye)}`}, looking toward ${n2(s.target)}. x right on plan, y up on plan, z height, feet.`, `Center of view: ${s.center || 'nothing'}. Time ${s.hour}h, day ${s.day} of the year.${typeof s.stops === 'number' ? ` They locked the exposure at ${s.stops} stops (automatic is about 0 outdoors by day, 2.5 indoors, 3 at night); render_from uses it too, unless it is given another hour.` : ''}`);
+  else if (s.eye) L.push(`${s.mode === 'walk' ? `Standing at ${n2(s.eye)}${s.room ? ` in ${s.room}` : ''}` : `Overview from ${n2(s.eye)}`}, looking toward ${n2(s.target)}. x right on plan, y up on plan, z height, feet.`, `Center of view: ${s.center || 'nothing'}. Time ${s.hour}h, day ${s.day} of the year.${s.bare ? ` Staging is off, so furniture, lamps and other loose things (\`staged\`) are left out of the view and of render_from, and electrical boxes show in place of the lamps.` : ''}`);
   const notes = Object.entries(info?.sheets || {}).filter(([, v]) => v.notes?.length), cur = s.mode === 'sheets' && notes.find(([k]) => k === s.sheet?.key), rest = notes.filter(n => n !== cur).map(([k]) => `"${k}"`);
   if (cur) L.push(`The user's notes on this sheet, each pinned to a spot [x, y] in sheet units:\n${cur[1].notes.map((n, i) => `  ${i + 1}. at ${n2(n.at)}: ${JSON.stringify(n.text)}`).join('\n')}`); if (rest.length) L.push(`The user also wrote notes on ${rest.join(', ')} (in sheets.json; view_sheet shows them).`);
   if (s.selected?.length) L.push(`Selected (this is what "this" or "it" means): ${s.selected.map(x => `${x.kind} "${x.id}" (${x.mat}, defined at ${x.src})${x.at ? `, clicked at ${n2(x.at)}` : ''}`).join('; ')}.`);
   if (s.marks?.length) L.push(`The user has drawn ${s.marks.length} mark(s) on the view; call the look tool to see them.${s.marks.some(m => m.on) ? ` They cover: ${[...new Set(s.marks.flatMap(m => m.on || []))].join(', ')}.` : ''}`);
+  if (s.measured?.length) L.push(`The user measured on the view: ${s.measured.map(m => `${m.d}${m.square ? ' (square to the first spot)' : ''} from ${n2(m.from)}${m.on?.[0] ? ` on ${m.on[0]}` : ''} to ${n2(m.to)}${m.on?.[1] ? ` on ${m.on[1]}` : ''}`).join('; ')}.`);
   const ch = (s.options || []).map(o => `${o.id}: ${o.chosen}`); if (ch.length) L.push(`Options showing: ${ch.join('; ')}.`); if (s.error) L.push(`The model does not build right now: ${s.error}`); else if (s.warnings) L.push(`The model has ${s.warnings} warning(s); see check_model.`); return L.join('\n');
 }
 async function command(cmd, args) {
@@ -132,8 +162,8 @@ async function command(cmd, args) {
 
 const body = async (q, max = 40e6) => { const a = []; let n = 0; for await (const c of q) { n += c.length; if (n > max) throw Object.assign(new Error('too large'), { code: 413 }); a.push(c); } try { return JSON.parse(Buffer.concat(a).toString() || '{}'); } catch { throw Object.assign(new Error('bad JSON'), { code: 400 }); } };
 const API = {
-  'GET /api/photo': () => ({ ready: photo.ready() }), 'GET /api/houses': () => list(), 'GET /api/house': (_, u) => houseInfo(u.searchParams.get('id')), 'GET /api/version': () => ({ app: 'house-modeler', version }), 'GET /api/context': () => ({ text: contextText() }),
-  'POST /api/houses': async q => create((await body(q)).title), 'POST /api/upload': upload, 'POST /api/sheet': async q => saveSheet(await body(q)), 'POST /api/note': async q => saveNote(await body(q)), 'POST /api/decide': async q => decide(await body(q)), 'POST /api/light': async q => dim(await body(q)), 'POST /api/place': async q => place(await body(q)), 'POST /api/remind': async q => remind(await body(q)), 'POST /api/rename': async q => renameFile(await body(q)), 'POST /api/group': async q => groupFile(await body(q)), 'POST /api/rotate': async q => rotateSheet(await body(q)),
+  'GET /api/photo': () => ({ ready: photo.ready() }), 'GET /api/houses': () => list(), 'GET /api/house': (_, u) => { const [id, at] = (u.searchParams.get('id') || '').split('@'); return at ? houseThen(id, at) : houseInfo(id); }, 'GET /api/history': (_, u) => history(dirOf(u.searchParams.get('house'))), 'POST /api/history': async q => past(await body(q)), 'GET /api/version': () => ({ app: 'house-modeler', version }), 'GET /api/context': () => ({ text: contextText() }),
+  'POST /api/houses': async q => create((await body(q)).title), 'POST /api/upload': upload, 'POST /api/sheet': async q => saveSheet(await body(q)), 'POST /api/note': async q => saveNote(await body(q)), 'POST /api/decide': async q => decide(await body(q)), 'POST /api/color': async q => tint(await body(q)), 'POST /api/light': async q => dim(await body(q)), 'POST /api/place': async q => place(await body(q)), 'POST /api/remind': async q => remind(await body(q)), 'POST /api/rename': async q => renameFile(await body(q)), 'POST /api/group': async q => groupFile(await body(q)), 'POST /api/snap': snap, 'POST /api/photobook': async q => arrange(await body(q)), 'POST /api/rotate': async q => rotateSheet(await body(q)),
   'POST /api/state': async (q, u) => { const id = u.searchParams.get('client'), c = clients.get(id), s = await body(q); if (c) { c.state = s; if (s.focused || !clients.has(active)) active = id; } return {}; },
   'POST /api/reply': async (q, u) => { pending.get(u.searchParams.get('id'))?.(await body(q)); return {}; },
   'POST /api/command': async q => { const { cmd, args } = await body(q); return command(cmd, args || {}); },
@@ -141,13 +171,12 @@ const API = {
 };
 // photo quality: the scene and the pictures are too big for JSON
 const photo = photoStudio(root), raw = async (q, max) => { const a = []; let n = 0; for await (const c of q) { n += c.length; if (n > max) throw Object.assign(new Error('too large'), { code: 413 }); a.push(c); } return Buffer.concat(a); };
-process.on('exit', () => photo.stop());
+process.on('exit', () => photo.stop()); for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(0));
 const server = http.createServer(async (q, r) => {
   const json = (code, o) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
   try {
-    const hosts = [`localhost:${PORT}`, `127.0.0.1:${PORT}`]; // refuse other sites' pages (Origin) and rebound hostnames (Host)
-    if (!hosts.includes(q.headers.host) || (q.headers.origin && !hosts.includes(q.headers.origin.replace(/^http:\/\//, '')))) return json(403, { error: 'forbidden' });
-    const u = new URL(q.url, `http://${q.headers.host}`), p = decodeURIComponent(u.pathname);
+    if (!await admit(q, r, PORT)) return; // only this computer, or whoever has the password
+    const u = new URL(q.url, `http://localhost:${PORT}`), p = decodeURIComponent(u.pathname);
     if (q.method === 'GET' && p === '/api/events') {
       const id = u.searchParams.get('client') || randomUUID(); r.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); const c = { res: r, state: null }; clients.set(id, c); if (!clients.has(active)) active = id; send(c, { t: 'hello', version });
       const k = setInterval(() => r.write(': ping\n\n'), 25000); q.on('close', () => { clearInterval(k); if (clients.get(id) === c) clients.delete(id); if (!clients.has(active)) active = [...clients.keys()].pop() || null; }); return;
@@ -156,11 +185,11 @@ const server = http.createServer(async (q, r) => {
     if (q.method === 'POST' && p === '/api/photo/light') return json(200, await photo.light(JSON.parse(q.headers['x-light']), await raw(q, 1e8)));
     if (q.method === 'POST' && p === '/api/photo/view') { const [info, img] = await photo.view(await body(q)); r.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': img.length, 'cache-control': 'no-store', 'x-info': JSON.stringify(info) }); return r.end(img); }
     const h = API[`${q.method} ${p}`]; if (h) return json(200, await h(q, u)); if (q.method !== 'GET') return json(404, { error: 'not found' });
-    let f = p === '/' ? '/app/index.html' : p.replace(/^\/v\/\d+\//, '/'); const m = MOUNTS.find(([a]) => f.startsWith(a)); if (!m) return json(404, { error: 'not found' });
+    let f = p === '/' ? '/app/index.html' : p.replace(/^\/v\/\d+\//, '/'); const old = f.match(/^\/houses\/([a-z0-9][a-z0-9-]{0,60})@([0-9a-f]{40})\/(.+)$/); if (old) { if (!/(^|[/\\])\./.test(old[3]) && await show(dirOf(old[1]), old[2], old[3], r, { 'content-type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' })) return; return json(404, { error: 'not found' }); } const m = MOUNTS.find(([a]) => f.startsWith(a)); if (!m) return json(404, { error: 'not found' });
     const base = path.join(root, m[1]), full = path.resolve(base, f.slice(m[0].length)); if (!full.startsWith(base + path.sep) || /[/\\]\./.test(full.slice(base.length))) return json(404, { error: 'not found' });
     const st = await fs.promises.stat(full).catch(() => null); if (!st?.isFile()) return json(404, { error: 'not found' });
     r.writeHead(200, { 'content-type': MIME[path.extname(full).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); fs.createReadStream(full).pipe(r);
   } catch (e) { if (q.destroyed && !q.complete) return; if (!e.code || typeof e.code !== 'number') console.error(e); if (!r.headersSent) json(typeof e.code === 'number' ? e.code : 500, { error: e.message }); else r.end(); }
 });
-server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is in use. If the viewer is already running, just open http://localhost:${PORT}` : e); process.exit(1); });
+server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is in use. If the viewer is already running, just open http://localhost:${PORT}` : e); process.exit(e.code === 'EADDRINUSE' ? 3 : 1); });
 server.listen(PORT, '127.0.0.1', () => console.log(`House modeler: http://localhost:${PORT}`));

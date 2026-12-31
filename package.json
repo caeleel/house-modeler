@@ -4,8 +4,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "start": "node server/index.mjs",
+    "start": "node server/run.mjs",
     "setup:photo": "render/setup.sh",
+    "password": "node server/password.mjs",
     "check": "node server/check.mjs",
     "bundle": "node share/build.mjs",
     "assets:cloth": "node kit/assets/cloth.mjs",

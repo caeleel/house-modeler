@@ -39,17 +39,19 @@ export function bundle(B) {
   }
 
   // ---------- host: everything one can see or change, sent when it changes
-  const r4 = v => Math.round(v * 1e4) / 1e4, snap = () => ({ mode: S.mode, choices: H.choices(), cam: [...S.pos, S.yaw, S.pitch, S.duck].map(r4), orbit: S.mode === 'overview' ? [S.orbit.object.position, S.orbit.target].map(v => v.toArray().map(r4)) : null, sun: [S.hour, S.day], open: [...S.open], lamps: [...S.switched], levels: Object.fromEntries(S.levels), hold: S.hold || null, roof: !!S.roof, upTo: S.upTo || null, sel: S.clean ? [] : S.sel, marks: S.clean ? [] : H.marks().filter(m => m.mode === '3d').map(m => ({ mode: '3d', on: [], pts: m.pts.map(p => p.map(r4)) })) });
+  const r4 = v => Math.round(v * 1e4) / 1e4, snap = () => ({ mode: S.mode, choices: H.choices(), cam: [...S.pos, S.yaw, S.pitch, S.duck].map(r4), orbit: S.mode === 'overview' ? [S.orbit.object.position, S.orbit.target].map(v => v.toArray().map(r4)) : null, fov: [S.cam.fov, S.orbit.object.fov], sun: [S.hour, S.day], open: [...S.open], lamps: [...S.switched], levels: Object.fromEntries(S.levels), staging: H.staging(), pencil: !!S.pencilOn, roof: !!S.roof, upTo: S.upTo || null, sel: S.clean ? [] : S.sel, marks: S.clean ? [] : H.marks().filter(m => m.mode === '3d').map(m => ({ mode: '3d', on: [], pts: m.pts.map(p => p.map(r4)) })) });
   function tell() { if (!online || ws.readyState !== 1) return; const now = snap(), s = {}; for (const k in now) { const j = JSON.stringify(now[k]); if (last[k] !== j) { last[k] = j; s[k] = now[k]; } } if (Object.keys(s).length) ws.send(JSON.stringify({ t: 'state', s })); }
 
   // ---------- guest: takes over what came
   function apply(s) {
+    if (s.staging !== undefined) H.stage(s.staging);
     if (s.levels) B.info.lights = s.levels; // a rebuilt model starts from these
     if (s.choices && JSON.stringify(s.choices) !== JSON.stringify(H.choices())) H.choose(s.choices);
-    if (s.mode && s.mode !== S.mode) H.go(s.mode); if (s.roof !== undefined || s.upTo !== undefined) { if (s.roof !== undefined) S.roof = s.roof; if (s.upTo !== undefined) S.upTo = s.upTo; S.visible(); }
+    if (s.mode && s.mode !== S.mode) H.go(s.mode); if (s.pencil !== undefined) H.pencil(s.pencil); if (s.roof !== undefined || s.upTo !== undefined) { if (s.roof !== undefined) S.roof = s.roof; if (s.upTo !== undefined) S.upTo = s.upTo; S.visible(); }
+    if (s.fov) { S.setFov('walk', s.fov[0]); S.setFov('overview', s.fov[1]); }
     if (s.open) { S.open.clear(); for (const [k, v] of s.open) S.open.set(k, v); } if (s.lamps) { S.switched.clear(); for (const [k, v] of s.lamps) S.switched.set(k, v); } if (s.levels) S.levels = new Map(Object.entries(s.levels));
     if (s.sun) { [S.hour, S.day] = s.sun; S.light(); H.sun(); } else if (s.open || s.lamps || s.levels) { S.shine(); S.soft.sun(S.dir, S.lampsOn()); }
-    if (s.hold !== undefined) S.setExposure(s.hold); if (s.sel) { S.sel = s.sel; S.outline(); } if (s.marks) H.mark(s.marks); if (s.cam || s.orbit) goal = { cam: s.cam || goal?.cam, orbit: s.orbit !== undefined ? s.orbit : goal?.orbit }; S.orbit.enabled = false; S.dirty = true;
+    if (s.sel) { S.sel = s.sel; S.outline(); } if (s.marks) H.mark(s.marks); if (s.cam || s.orbit) goal = { cam: s.cam || goal?.cam, orbit: s.orbit !== undefined ? s.orbit : goal?.orbit }; S.orbit.enabled = false; S.dirty = true;
   }
   // every frame: the eye glides to where the host's is; a big jump is made at once
   function led(dt) {
@@ -59,7 +61,7 @@ export function bundle(B) {
     const q = far > 10 ? 1 : k; S.pos = S.pos.map((v, i) => v + d[i] * q); S.yaw += a * q; S.pitch += b * q; S.duck += c * q; S.aim();
   }
   function follow(on) {
-    following = on; S.keys.clear(); if (on) { S.led = led; if (state) apply(state); } else { S.led = null; if (S.mode !== 'walk') H.go('walk'); S.orbit.enabled = false; S.setExposure(null); S.sel = []; S.outline(); H.mark([]); H.sun(); S.air = S.perch = false; }
+    following = on; S.keys.clear(); if (on) { S.led = led; if (state) apply(state); } else { S.led = null; if (S.mode !== 'walk') H.go('walk'); S.orbit.enabled = false; S.sel = []; S.outline(); H.mark([]); H.sun(); S.air = S.perch = false; }
     B.locked = on; shown(); if (!on) document.getElementById('view').focus({ focusVisible: false });
   }
   leave.onclick = () => follow(!following); const step = on => e => { e.preventDefault(); if (on) S.keys.add('KeyW'); else S?.keys.delete('KeyW'); }; walk.onpointerdown = step(true); for (const t of ['pointerup', 'pointercancel', 'pointerleave']) walk.addEventListener(t, step(false)); walk.oncontextmenu = e => e.preventDefault();
@@ -67,7 +69,7 @@ export function bundle(B) {
   // ---------- opening the page: the model, its pictures, then all the light once
   B.locked = B.guest; B.start = async hooks => {
     H = hooks; let share = .04, max = 0; const say = v => { share = Math.max(share, v); cover('Loading the house', share); }; say(.04); await new Promise(r => connect(r)); if (over) return; // with the host's choices, if there is one, so nothing is worked out twice
-    if (B.guest && state) { if (state.choices) H.start(state.choices); if (state.levels) B.info.lights = state.levels; } await new Promise(r => setTimeout(r, 50)); await H.open(); S = H.S(); if (!H.model()) return stop('This house could not be opened.'); if (B.guest) { S.led = led; S.orbit.enabled = false; if (state?.sun) { [S.hour, S.day] = state.sun; S.light(); } } say(.15);
+    if (B.guest && state) { if (state.choices) H.start(state.choices); if (state.levels) B.info.lights = state.levels; if (state.staging !== undefined) H.stage(state.staging); } await new Promise(r => setTimeout(r, 50)); await H.open(); S = H.S(); if (!H.model()) return stop('This house could not be opened.'); if (B.guest) { S.led = led; S.orbit.enabled = false; if (state?.sun) { [S.hour, S.day] = state.sun; S.light(); } } say(.15);
     let laid = performance.now(), moved = laid, was = 0; await new Promise(done => { const t = setInterval(() => {
       const L = S.soft, now = performance.now(); max = Math.max(max, S.loading.size); if (S.loading.size) { say(.15 + .1 * (1 - S.loading.size / max)); laid = now; } else if (L.waiting || !L.now) say(.25 + .25 * (1 - Math.exp(-(now - laid) / 6000))); else say(.5 + .48 * Math.min(1, (L.now.passes || 0) / (L.passes || 1)));
       if (share !== was) { was = share; moved = now; } const lit = !S.loading.size && L.whole && !L.waiting && !L.laying && S.baked?.h === S.wantLight; if (lit || now - moved > 120000) { clearInterval(t); done(); } }, 150); }); // two minutes without any progress: better a house in poor light than none

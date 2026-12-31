@@ -1,20 +1,21 @@
 // The house kit. A house file is `export default ({ level, wall, ... }) => { ... }`; build() runs it and returns plain
 // geometry data that the viewer draws and the checker inspects. No DOM and no three.js in here.
-import { compose } from './detail.js'; import { frameWalls, lumber, piece as stick } from './framing.js'; import { grow, KINDS } from './trees.js';
+import { compose, numberAt } from './detail.js'; import { frameWalls, lumber, piece as stick } from './framing.js'; import { grow, KINDS } from './trees.js';
 import { MATERIALS } from './materials.js'; import { ASSETS } from './assets/index.js';
 import { hex, warm } from './lamps.js'; import { EPS, area, ccw, clip, cross2, dist, inPoly, minusRect, rect, triangulate, withHoles } from './geom.js';
+const PIPE = { 1.25: 1.66, 1.5: 1.9, 2: 2.375, 2.5: 2.875, 3: 3.5, 4: 4.5 }; // outside diameters, in inches, of plastic pipes by their nominal size
 
 // "houses/adu/house.js:12" for the line of house code now running
 function here() {
-  for (const l of (new Error().stack || '').split('\n')) { const m = l.match(/.*\/houses\/([^?:)]+):(\d+):\d+/); if (m) return `houses/${m[1]}:${m[2]}`; }
+  for (const l of (new Error().stack || '').split('\n')) { const m = l.match(/.*\/houses\/([^?:)]+):(\d+):\d+/); if (m) return `houses/${m[1].replace(/@[0-9a-f]{40}/, '')}:${m[2]}`; }
   return null;
 }
 const add = (a, b, k = 1) => a.map((v, i) => v + b[i] * k), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {}) { // decisions: options the user has settled and put away ({ id: { chosen } }); they win over choices. placed: what they put in from the Library ([{ id, asset, at, z, turn }], z as in the house, not above a level)
-  const parts = new Map(), warnings = [], levels = [], walls = [], openings = [], rooms = [], roofs = [], skylights = [], slabs = [], views = [], stairs = [], objects = [], solids = [], casements = [], lamps = [], paddles = [], circuits = [], breakers = [], devices = [], fixtures = [], details = [], sheets = {}, recipes = [], sticks = [], bones = [], options = [], materials = structuredClone(MATERIALS), assets = { ...ASSETS };
+export function build(houseFn, { choices = {}, decisions = {}, placed = [], colors = {} } = {}) { // colors: the user's own color for a material, { name: '#rrggbb' }, from the picker; it wins over the code, and what is made `from` that material follows.  decisions: options the user has settled and put away ({ id: { chosen } }); they win over choices. placed: what they put in from the Library ([{ id, asset, at, z, turn }], z as in the house, not above a level)
+  const parts = new Map(), warnings = [], levels = [], walls = [], openings = [], rooms = [], roofs = [], skylights = [], slabs = [], views = [], stairs = [], objects = [], solids = [], casements = [], lamps = [], paddles = [], circuits = [], breakers = [], devices = [], fixtures = [], details = [], sheets = {}, recipes = [], sticks = [], bones = [], pipes = [], options = [], materials = structuredClone(MATERIALS), assets = { ...ASSETS };
   const site = { lat: 37.77, lon: -122.42, north: 0, ground: -.5, exterior: 'siding' }, ids = new Set();
-  let level = null, frame = null, holder = null, optionTag = null, auto = 0;
+  let level = null, frame = null, holder = null, optionTag = null, auto = 0, loose = false; const boxes = []; // loose: what is drawn now is staging
   const warn = (msg, src = here()) => warnings.push({ msg, src });
   const need = (v, what) => { if (v === undefined || v === null || (typeof v === 'number' && !Number.isFinite(v))) throw new Error(`${what} is missing or not a number (${here()})`); return v; };
   const claim = (id, kind) => { if (typeof id !== 'string') throw new Error(`${kind} needs a name as its first argument (${here()})`); const k = `${kind} ${id}`; if (ids.has(k)) warn(`${k} is defined twice; each ${kind} needs its own name`); ids.add(k); return id; };
@@ -24,9 +25,9 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   const grip = dyn => ({ ...dyn, grip: true }); // what one takes hold of to move it: a click on these pieces opens and closes. Where a door has none, all of it does
   const part = (o, mat, dyn, own = '') => {
     if (dyn?.grip) own += ' grip';
-    const k = `${o.kind}|${o.id}|${mat}|${dyn ? dyn.key : ''}|${own}`; let p = parts.get(k);
+    const st = loose || !!o.staged, k = `${o.kind}|${o.id}|${mat}|${dyn ? dyn.key : ''}|${own}|${st}`; let p = parts.get(k);
     if (!materials[mat]) { warn(`unknown material "${mat}" on "${o.id}"`, o.src); mat = 'paint'; }
-    if (!p) parts.set(k, p = { id: o.id, kind: o.kind, src: o.src, level: o.level, option: o.option, layer: o.layer, context: o.context, ...(o.sets && { sets: o.sets }), mat, dyn: dyn || null, pos: [], nor: [], uv: [], idx: [] });
+    if (!p) parts.set(k, p = { id: o.id, kind: o.kind, src: o.src, level: o.level, option: o.option, layer: o.layer, context: o.context, ...(o.sets && { sets: o.sets }), ...(st && { staged: true }), ...(o.stands && { stands: o.stands }), mat, dyn: dyn || null, pos: [], nor: [], uv: [], idx: [] });
     return p;
   };
   // where a pattern with a grain lies on a face: feet across the grain, feet along it. Each piece of solid wood gets its own spot of the pattern
@@ -42,9 +43,9 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
     const n = [0, 0, 0]; pts.forEach((a, i) => { const b = pts[(i + 1) % pts.length]; n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]); });
     const L = Math.hypot(...n); if (L < 1e-7) return; let N = n.map(v => v / L);
     if (o.two?.mats.has(mat)) { // another finish on the outside of a window or door, changing over in the middle of the wall
-      const T = o.two, k = dot(N, [...T.v, 0]) * (dot(N, out) < 0 ? -1 : 1), d = pts.map(q => (q[0] - T.o[0]) * T.v[0] + (q[1] - T.o[1]) * T.v[1]), go = (P, m) => { if (P.length < 3) return; const keep = o.two; o.two = null; face(o, m, P, out, dyn); o.two = keep; };
-      if (Math.abs(k) > .5) return go(pts, k > 0 ? T.mat : mat); const cut = s => pts.flatMap((q, i) => { const j = (i + 1) % pts.length, a = d[i] * s, b = d[j] * s, r = a >= 0 ? [q] : []; if (a * b < 0) r.push(q.map((v, c) => v + (pts[j][c] - v) * a / (a - b))); return r; });
-      if (d.some(v => v > 1e-4)) go(cut(1), T.mat); if (d.some(v => v < -1e-4)) go(cut(-1), mat); return;
+      const T = o.two, coat = !dyn && T.fixed || T.mat, k = dot(N, [...T.v, 0]) * (dot(N, out) < 0 ? -1 : 1), d = pts.map(q => (q[0] - T.o[0]) * T.v[0] + (q[1] - T.o[1]) * T.v[1]), go = (P, m) => { if (P.length < 3) return; const keep = o.two; o.two = null; face(o, m, P, out, dyn); o.two = keep; };
+      if (Math.abs(k) > .5) return go(pts, k > 0 ? coat : mat); const cut = s => pts.flatMap((q, i) => { const j = (i + 1) % pts.length, a = d[i] * s, b = d[j] * s, r = a >= 0 ? [q] : []; if (a * b < 0) r.push(q.map((v, c) => v + (pts[j][c] - v) * a / (a - b))); return r; });
+      if (d.some(v => v > 1e-4)) go(cut(1), coat); if (d.some(v => v < -1e-4)) go(cut(-1), mat); return;
     }
     if (N[0] * out[0] + N[1] * out[1] + N[2] * out[2] < 0) { pts = [...pts].reverse(); N = N.map(v => -v); }
     const p = part(o, mat, dyn), s = p.pos.length / 3, h = Math.hypot(N[0], N[1]);
@@ -59,12 +60,13 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
     face(o, mat, [P(s0, d0, z0), P(s0, d1, z0), P(s0, d1, z1), P(s0, d0, z1)], neg(u), dyn); face(o, mat, [P(s1, d0, z0), P(s1, d1, z0), P(s1, d1, z1), P(s1, d0, z1)], u, dyn);
     face(o, mat, [P(s0, d0, z1), P(s1, d0, z1), P(s1, d1, z1), P(s0, d1, z1)], [0, 0, 1], dyn); face(o, mat, [P(s0, d0, z0), P(s1, d0, z0), P(s1, d1, z0), P(s0, d1, z0)], [0, 0, -1], dyn); piece = keep;
   }
-  const base = (id, kind, extra) => ({ id, kind, src: here(), level: level?.id, option: optionTag, ...extra });
+  const base = (id, kind, extra) => ({ id, kind, src: here(), level: level?.id, option: optionTag, ...(loose && { staged: true }), ...extra }), staged = () => loose || !!holder?.staged;
 
   // ================= what house files call
   const kit = {};
   kit.house = o => Object.assign(site, o);
-  kit.material = (name, o) => { materials[name] = { ...(materials[o.from] || materials[name] || { color: '#cccccc', rough: .7 }), ...o, src: here() }; };
+  kit.material = (name, o) => { materials[name] = { ...(materials[o.from] || materials[name] || { color: '#cccccc', rough: .7 }), ...o, src: here() }; if (Object.hasOwn(colors, name)) Object.assign(materials[name], { own: materials[name].color, color: colors[name] }); else delete materials[name].own; };
+  for (const n of Object.keys(colors)) if (materials[n]) Object.assign(materials[n], { own: materials[n].color, color: colors[n] });
   kit.level = (id, o) => { level = { id, z: need(o.z, `level ${id}: z`), ceiling: need(o.ceiling, `level ${id}: ceiling`), height: o.height ?? o.ceiling, src: here() }; claim(id, 'level'); levels.push(level); };
 
   kit.wall = (id, o) => {
@@ -76,6 +78,8 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   // what is inside the walls (kit/framing.js), shown by the X-ray button only: `frame` = a recipe for the studs of a wall, `member` = one piece placed by hand, `structure` = objects of the model that are part of the frame anyway, such as rafters one sees
   kit.frame = (wall, o) => { if (o.stud) lumber(o.stud); recipes.push({ source: 'assumed', ...o, wall, src: here() }); };
   kit.member = (id, o) => { const L = need_level(), up = f => typeof f === 'function' ? (x, y) => L.z + f(x, y) : L.z + f; for (const k of 'xyz') need(o[k], `member ${id}: ${k}`); sticks.push(stick({ id, kind: o.kind || id, size: o.size, assumed: (o.source || 'assumed') === 'assumed', src: here() }, o.x, o.y, up(o.z[0]), up(o.z[1]))); };
+  // a drain or vent pipe inside walls, floor or roof, also only in the X-ray view: size = its nominal inches, points = its middle line, heights above the level's floor
+  kit.pipe = (id, o) => { const L = need_level(); need(o.points, `pipe ${id}: points`); if (!PIPE[o.size]) throw new Error(`pipe ${id}: size must be one of ${Object.keys(PIPE).join(', ')}`); pipes.push({ id, kind: o.kind || 'drain', size: o.size, r: PIPE[o.size] / 24, points: o.points.map(([x, y, z]) => [x, y, L.z + z]), assumed: (o.source || 'assumed') === 'assumed', src: here() }); };
   kit.structure = (kind, of) => { for (const id of of) bones.push({ kind, id, src: here() }); };
   const opening = kind => (id, o) => {
     claim(id, kind); need(o.in, `${kind} ${id}: in (the wall's name)`); need(o.width, `${kind} ${id}: width`); if (o.at === undefined && o.center === undefined) need(o.at, `${kind} ${id}: at`);
@@ -103,13 +107,17 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   const world = p => frame ? [frame.o[0] + frame.u[0] * p[0] + frame.v[0] * p[1], frame.o[1] + frame.u[1] * p[0] + frame.v[1] * p[1], frame.z + (p[2] || 0)] : [p[0], p[1], (level?.z || 0) + (p[2] || 0)];
   const F = () => frame || { o: [0, 0], u: [1, 0], v: [0, 1], z: level?.z || 0 };
   const owner = (o, kind) => { if (holder) return holder; const h = base(o.id || `${kind}-${++auto}`, kind); if (o.id) claim(o.id, kind); objects.push(h); return h; };
-  const bump = (o, pts, z) => { if (o.solid === true || (o.solid !== false && z[1] - z[0] > .3)) solids.push({ P: pts.map(p => world([...p, 0]).slice(0, 2)), z0: world([0, 0, z[0]])[2], z1: world([0, 0, z[1]])[2] }); };
+  const bump = (o, pts, z) => { if (o.solid === true || (o.solid !== false && z[1] - z[0] > .3)) solids.push({ P: pts.map(p => world([...p, 0]).slice(0, 2)), z0: world([0, 0, z[0]])[2], z1: world([0, 0, z[1]])[2], staged: staged() }); };
+  // staging: furniture, lamps and other loose things, which the viewer can leave out. Everything drawn in fn counts as that; `staging: true` on an object, asset or tree does the same for one thing
+  kit.staging = fn => { const keep = loose; loose = true; try { fn(); } finally { loose = keep; } };
+  // where a lamp gets its power: `at`, z = the middle of its plate on the ceiling or wall, `toward` = away from that. While staging is off, an electrical box shows there in place of a staged lamp
+  kit.powerAt = ({ at = [0, 0], z, toward = [0, 0, -1] }) => { if (!holder) return; const o = world([0, 0, 0]); boxes.push({ by: holder, level, p: world([...at, z]), n: world(toward).map((v, i) => v - o[i]) }); };
   kit.object = (id, o, fn) => {
     if (typeof fn !== 'function') throw new Error(`object ${id}: third argument must be a function that draws it (${here()})`); stand('object', id, o, fn);
   };
   const stand = (kind, id, o, fn) => {
     claim(id, kind); const L = need_level(), a = (o.turn || 0) * Math.PI / 180, keep = [frame, holder];
-    holder = base(id, kind, { context: !!o.context, layer: o.layer, ...(o.src && { src: o.src }), ...(o.product && { product: o.product }), ...(o.door && { door: o.door, grip: o.grip !== false }), ...(o.sets && { sets: o.sets }) }); if (o.slide) { const [x, y] = o.slide, c = Math.cos(a), s = Math.sin(a), by = [x * c - y * s, x * s + y * c], l = Math.hypot(...by), u = by.map(q => q / l); holder.slides = { key: `slide ${id}`, door: id, kind: 'slide', by, open: o.open ? 1 : 0, wall: { u, v: [-u[1], u[0]] } }; }
+    holder = base(id, kind, { context: !!o.context, layer: o.layer, ...(o.src && { src: o.src }), ...(o.product && { product: o.product }), ...(o.door && { door: o.door, grip: o.grip !== false }), ...(o.sets && { sets: o.sets }), ...(o.staging && { staged: true }) }); if (o.slide) { const [x, y] = o.slide, c = Math.cos(a), s = Math.sin(a), by = [x * c - y * s, x * s + y * c], l = Math.hypot(...by), u = by.map(q => q / l); holder.slides = { key: `slide ${id}`, door: id, kind: 'slide', by, open: o.open ? 1 : 0, wall: { u, v: [-u[1], u[0]] } }; }
     if (o.flip) { const [x, y, z] = need(o.flip.at, `${kind} ${id}: flip.at`), c = Math.cos(a), s = Math.sin(a), u = [c, s]; holder.slides = { key: `flip ${id}`, door: id, kind: 'slide', by: [0, 0], at: [o.at[0] + x * c - y * s, o.at[1] + x * s + y * c, L.z + (o.z || 0) + z], axis: u, ang: need(o.flip.deg, `${kind} ${id}: flip.deg`) * Math.PI / 180, open: o.open ? 1 : 0, grip: true, wall: { u, v: [-s, c] } }; } // a lever that a click tips about a level line along its own x
     holder.at = need(o.at, `${kind} ${id}: at`); frame = { o: o.at, u: [Math.cos(a), Math.sin(a)], v: [-Math.sin(a), Math.cos(a)], z: L.z + (o.z || 0) }; objects.push(holder); try { fn(); } finally { [frame, holder] = keep; }
   };
@@ -178,12 +186,14 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   kit.knurl = o => knurl(owner(o, 'knurl'), o.mat || 'steel', world(need(o.from, 'knurl: from')), world(need(o.to, 'knurl: to')), need(o.r, 'knurl: r'), null, o.grooves);
 
   // turned on a wheel, such as a pot: profile = [[radius, z], ...] from the middle of the foot, up the outside, over the rim and down the inside
+  // `even: true` on a tube or lathe: the soft light gets one grid around it, like cloth, instead of one for each way it faces, which shows as facets on something slim and shiny seen from close by. At least 8 nodes around, so its two ends are joined (`smooth` in app/light-core.js)
+  const evenly = (w, m) => { const p = part(w, m, null, 'even'); p.weave ||= []; p.shade ||= []; p.flat = { pos: p.pos, nor: p.nor }; return p; }, AROUND = 1.5, ALONG = 2;
   // a round bar bent along points, in one piece, so its bends are smooth
   kit.tube = o => {
     const w = owner(o, 'tube'), m = o.mat || 'steel', r = need(o.r, 'tube: r'), n = o.seg || 16, Q = need(o.points, 'tube: points').map(world).filter((q, i, a) => !i || Math.hypot(...add(q, a[i - 1], -1)) > 1e-5); if (Q.length < 2) throw new Error(`tube: needs two different points (${here()})`);
-    const unit = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], D = Q.slice(1).map((q, i) => unit(add(q, Q[i], -1))), p = part(w, m), first = p.pos.length / 3; let u = unit(cross(D[0], Math.abs(D[0][2]) > .9 ? [1, 0, 0] : [0, 0, 1])), run = 0; const rings = [];
+    const unit = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], D = Q.slice(1).map((q, i) => unit(add(q, Q[i], -1))), p = o.even ? evenly(w, m) : part(w, m), first = p.pos.length / 3, sheet = o.even && p.weave.length ? p.weave.at(-3) + 1 : 0; let u = unit(cross(D[0], Math.abs(D[0][2]) > .9 ? [1, 0, 0] : [0, 0, 1])), run = 0; const rings = [];
     Q.forEach((q, i) => { const a = D[Math.max(0, i - 1)], b = D[Math.min(D.length - 1, i)], t = unit(add(a, b, 1)), k = 1 / Math.max(.5, dot(t, a)); if (i) run += Math.hypot(...add(q, Q[i - 1], -1)); u = unit(add(u, t, -dot(u, t))); const v = cross(t, u), out = unit(add(b, a, -1)), ring = []; // k: a ring at a bend is stretched toward the outside, so the bar keeps its thickness
-      for (let j = 0; j <= n; j++) { const c = j / n * 2 * Math.PI, N = [0, 1, 2].map(x => u[x] * Math.cos(c) + v[x] * Math.sin(c)), s = k > 1.0001 ? dot(N, out) * (k - 1) : 0, P = q.map((x, y) => x + (N[y] + out[y] * s) * r); ring.push(P); p.pos.push(...P); p.nor.push(...N); p.uv.push(j / n * 2 * Math.PI * r, run); } rings.push(ring.slice(0, n)); });
+      for (let j = 0; j <= n; j++) { const c = j / n * 2 * Math.PI, N = [0, 1, 2].map(x => u[x] * Math.cos(c) + v[x] * Math.sin(c)), s = k > 1.0001 ? dot(N, out) * (k - 1) : 0, P = q.map((x, y) => x + (N[y] + out[y] * s) * r); ring.push(P); p.pos.push(...P); p.nor.push(...N); p.uv.push(j / n * 2 * Math.PI * r, run); if (o.even) { p.weave.push(sheet, j / n * AROUND, run * ALONG); p.shade.push(1); } } rings.push(ring.slice(0, n)); });
     for (let i = 0; i < Q.length - 1; i++) for (let j = 0; j < n; j++) { const a = first + i * (n + 1) + j, b = a + 1, c = a + n + 1, d = c + 1; p.idx.push(a, b, d, a, d, c); }
     face(w, m, rings[0], D[0].map(v => -v)); face(w, m, rings.at(-1), D.at(-1));
   };
@@ -193,18 +203,18 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
     kit.material(mat, { color: o.color || (o.kelvin ? hex(warm(o.kelvin)) : '#ffdfb5'), rough: .4, glow: o.power ?? 14, lamp: true });
     if (o.beam) { // a spotlight: a round lens at `at` that shines along `toward` (a direction), `beam` degrees wide, soft toward its edge. The light starts just in front of the lens
       const d = need(o.toward, 'bulb: toward'), l = Math.hypot(...d), u = d.map(v => v / l), p = [...at, z], to = k => p.map((v, i) => v + u[i] * k), a = world(to(r + .012)), e = world(to(r + 1.012)), half = o.beam * Math.PI / 360; kit.rod({ from: p, to: to(.006), r: o.lens ?? r, mat, seg: 32, solid: false });
-      lamps.push({ id, mat, at: a, r, h: r, share: o.share ?? 1, door: o.door, dir: e.map((v, i) => v - a[i]), cone: [Math.cos(half), Math.cos(half * .55)] }); return;
+      lamps.push({ id, mat, at: a, r, h: r, share: o.share ?? 1, door: o.door, staged: staged(), dir: e.map((v, i) => v - a[i]), cone: [Math.cos(half), Math.cos(half * .55)] }); return;
     }
-    if (!o.hidden) { const m = 40, row = i => { const a = Math.min(.998, Math.max(.002, i / n)) * Math.PI; return Array.from({ length: m + 1 }, (_, j) => { const b = j % m / m * 2 * Math.PI; return [at[0] + r * Math.sin(a) * Math.cos(b), at[1] + r * Math.sin(a) * Math.sin(b), z - h * Math.cos(a)]; }).flat(); }; kit.cloth({ grid: [m + 1, n + 1, Array.from({ length: n + 1 }, (_, i) => row(i)).flat()], mat, around: true, smooth: false }); } /* one sheet, so that daylight on it has no seams while it is off */ lamps.push({ id, mat, at: world([...at, z]), r, h, share: o.share ?? 1, door: o.door, part: o.hidden || o.part }); // part: one of several that make one light, such as a strip; door: lit while that door stands open, as in a fridge
+    if (!o.hidden) { const m = 40, row = i => { const a = Math.min(.998, Math.max(.002, i / n)) * Math.PI; return Array.from({ length: m + 1 }, (_, j) => { const b = j % m / m * 2 * Math.PI; return [at[0] + r * Math.sin(a) * Math.cos(b), at[1] + r * Math.sin(a) * Math.sin(b), z - h * Math.cos(a)]; }).flat(); }; kit.cloth({ grid: [m + 1, n + 1, Array.from({ length: n + 1 }, (_, i) => row(i)).flat()], mat, around: true, smooth: false }); } /* one sheet, so that daylight on it has no seams while it is off */ lamps.push({ id, mat, at: world([...at, z]), r, h, share: o.share ?? 1, door: o.door, staged: staged(), part: o.hidden || o.part }); // part: one of several that make one light, such as a strip; door: lit while that door stands open, as in a fridge
   };
   // wiring. A switch asset names its paddles with `paddle(place, [x, y, z])`, place = 0, 1, ... from the left as one faces the plate. `circuit` says what they do: feeds = names of lamps or other things (a fan), at = [[plate, place], ...], one for each switch that works them (two = a 3-way pair, three = a 4-way)
-  kit.paddle = (place, at, led) => { if (holder) paddles.push({ plate: holder.id, place, at: world(at), led }); }; // led = the material of a little light on it that shows whether its circuit is on
+  kit.paddle = (place, at, led, rock) => { if (holder) paddles.push({ plate: holder.id, place, at: world(at), led, rock }); }; // rock = [material, material] of the two shapes of a paddle that tips: the first shows while its circuit is on, the other while it is off; led = the material of a little light on it that shows whether its circuit is on
   // for the electrical drawings (app/drawings.js): breaker = one line of the electrical panel; device = an outlet, wire box or built-in thing with power, `of` = the asset or object it stands for, which gives its place (or at + z), `faces` = the side it is used from; fixture = a type of light, tagged A, B, ..., `of` = the lamps of that type
   kit.drawings = o => { Object.assign(sheets, o); }; // open = what the plans do not show yet (short texts), panel = a sentence about the panel's size, plates = { 'switch plate': 'its name for the builder' }
   kit.breaker = (id, o) => { claim(id, 'breaker'); breakers.push({ id, ...o, name: need(o.name, `breaker ${id}: name`), amps: need(o.amps, `breaker ${id}: amps`), src: here() }); };
   kit.device = (id, o) => { claim(id, 'device'); devices.push({ id, kind: 'outlet', n: 1, ...o, src: here() }); };
-  // construction details (kit/detail.js): numbered in the order they are written, so add new ones at the end. `for` = the reminders it draws
-  kit.detail = (id, o) => { claim(id, 'detail'); need(o.scale, `detail ${id}: scale`); need(o.show, `detail ${id}: show`); const c = compose({ id, no: details.length + 1, for: [], ...o, src: here() }); delete c.draw; details.push(c); for (const p of c.problems) warn(`detail "${id}": ${p}`, c.src); };
+  // construction details (kit/detail.js): numbered by the cell they get on their page, in the order they are written, so add new ones at the end. `for` = the reminders it draws
+  kit.detail = (id, o) => { claim(id, 'detail'); need(o.scale, `detail ${id}: scale`); need(o.show, `detail ${id}: show`); const c = compose({ id, for: [], ...o, ...numberAt(details, o.cells), src: here() }); delete c.draw; details.push(c); for (const p of c.problems) warn(`detail "${id}": ${p}`, c.src); };
   kit.fixture = (tag, o) => { claim(tag, 'fixture'); fixtures.push({ tag, ...o, of: need(o.of, `fixture ${tag}: of`), src: here() }); };
   kit.circuit = (id, o) => { claim(id, 'circuit'); circuits.push({ id, name: o.name || id, note: o.note, breaker: o.breaker, load: o.load, feeds: need(o.feeds, `circuit ${id}: feeds`), at: need(o.at, `circuit ${id}: at`).map(([plate, place = 0, kind]) => ({ plate, place, kind })), src: here() }); };
   // cloth and other soft shapes: grid = [across, along, points as x, y, z after each other], seen from the side where across x along points at you (flip: the other).
@@ -236,9 +246,9 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
     p.flat = { pos: p.pos, nor: p.nor }; p.shade ||= []; while (p.shade.length < p.pos.length / 3) p.shade.push(1);
   };
   kit.lathe = o => {
-    const w = owner(o, 'lathe'), Q = need(o.profile, 'lathe: profile'), [cx, cy] = need(o.at, 'lathe: at'), n = o.seg || 32, R = Math.max(...Q.map(q => q[0])), wide = Math.max(1, Math.round(2 * Math.PI * R / 3)) * 3, p = part(w, o.mat || 'white'), f = F(); // patterns repeat every 3 feet or so: a whole number of times around leaves no seam
+    const w = owner(o, 'lathe'), Q = need(o.profile, 'lathe: profile'), [cx, cy] = need(o.at, 'lathe: at'), n = o.seg || 32, R = Math.max(...Q.map(q => q[0])), wide = Math.max(1, Math.round(2 * Math.PI * R / 3)) * 3, p = o.even ? evenly(w, o.mat || 'white') : part(w, o.mat || 'white'), f = F(); let sheet = o.even && p.weave.length ? p.weave.at(-3) + 1 : 0; // patterns repeat every 3 feet or so: a whole number of times around leaves no seam
     const N = Q.slice(1).map((q, i) => { const d = [q[0] - Q[i][0], q[1] - Q[i][1]], l = Math.hypot(...d) || 1; return [d[1] / l, -d[0] / l]; }), soft = (a, b) => { if (!b || a[0] * b[0] + a[1] * b[1] < .75) return a; const s = [a[0] + b[0], a[1] + b[1]], l = Math.hypot(...s); return s.map(v => v / l); }; let run = 0;
-    N.forEach((m, i) => { const A = Q[i], B = Q[i + 1], l = dist(A, B), s = p.pos.length / 3; for (let k = 0; k <= n; k++) { const a = k / n * 2 * Math.PI, c = Math.cos(a), t = Math.sin(a); for (const [q, e, v] of [[A, soft(m, N[i - 1]), run], [B, soft(m, N[i + 1]), run + l]]) { p.pos.push(...world([cx + c * q[0], cy + t * q[0], q[1]])); const x = c * e[0], y = t * e[0]; p.nor.push(f.u[0] * x + f.v[0] * y, f.u[1] * x + f.v[1] * y, e[1]); p.uv.push(k / n * wide, v); } }
+    N.forEach((m, i) => { const A = Q[i], B = Q[i + 1], l = dist(A, B), s = p.pos.length / 3; if (o.even && i && soft(m, N[i - 1]) === m) sheet++; /* a new grid past every sharp edge */ for (let k = 0; k <= n; k++) { const a = k / n * 2 * Math.PI, c = Math.cos(a), t = Math.sin(a); for (const [q, e, v] of [[A, soft(m, N[i - 1]), run], [B, soft(m, N[i + 1]), run + l]]) { p.pos.push(...world([cx + c * q[0], cy + t * q[0], q[1]])); const x = c * e[0], y = t * e[0]; p.nor.push(f.u[0] * x + f.v[0] * y, f.u[1] * x + f.v[1] * y, e[1]); p.uv.push(k / n * wide, v); if (o.even) { p.weave.push(sheet, k / n * AROUND, v * ALONG); p.shade.push(1); } } }
       for (let k = 0; k < n; k++) { const a = s + k * 2; if (A[0] > 1e-6) p.idx.push(a, a + 2, a + 1); if (B[0] > 1e-6) p.idx.push(a + 1, a + 2, a + 3); } run += l; });
     bump(o, Array.from({ length: 12 }, (_, k) => [cx + Math.cos(k * Math.PI / 6) * R, cy + Math.sin(k * Math.PI / 6) * R]), [Math.min(...Q.map(q => q[1])), Math.max(...Q.map(q => q[1]))]);
   };
@@ -291,10 +301,10 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   // a tree (inside an object it belongs to that, and moves and turns with it): `z` = soil at the trunk, `height` above it, `spread` (and `depth`, north-south, if different). Its parts carry ready-made meshes and skip the light grids (see trees.js, app/plants.js)
   kit.tree = (id, o) => {
     if (!holder) claim(id, 'tree'); const L = need_level(), h = need(o.z, `tree ${id}: z`), [ax, ay, z] = frame ? world([...need(o.at, `tree ${id}: at`), h]) : [...need(o.at, `tree ${id}: at`), L.z + h], at = [ax, ay], [c, s] = frame?.u || [1, 0]; if (!KINDS[o.kind]) throw new Error(`tree ${id}: kind must be one of ${Object.keys(KINDS).join(', ')} (${here()})`);
-    const { at: _, z: __, context, leaf, bark, bloom, solid, avoid, ...q } = o; need(q.height, `tree ${id}: height`); need(q.spread, `tree ${id}: spread`); if (avoid) q.avoid = avoid.map(b => b.map((r, k) => r.map(v => v - [...at, z][k]))); if (avoid && s) q.aim = Math.atan2(s, c);
-    const g = holder || base(id, 'tree', { context: !!context }), own = holder ? `plant ${++auto}` : '', t = grow(q), turn = (p, [x, y, z]) => { const r = new Float32Array(p.length); for (let i = 0; i < p.length; i += 3) { r[i] = p[i] * c - p[i + 1] * s + x; r[i + 1] = p[i] * s + p[i + 1] * c + y; r[i + 2] = p[i + 2] + z; } return r; }, move = p => turn(p, [...at, z]), aim = n => s || c < 1 ? turn(n, [0, 0, 0]) : n; if (!holder) objects.push(g);
+    const { at: _, z: __, staging, context, leaf, bark, bloom, solid, avoid, ...q } = o; need(q.height, `tree ${id}: height`); need(q.spread, `tree ${id}: spread`); if (avoid) q.avoid = avoid.map(b => b.map((r, k) => r.map(v => v - [...at, z][k]))); if (avoid && s) q.aim = Math.atan2(s, c);
+    const g = holder || base(id, 'tree', { context: !!context, ...(staging && { staged: true }) }), own = holder ? `plant ${++auto}` : '', t = grow(q), turn = (p, [x, y, z]) => { const r = new Float32Array(p.length); for (let i = 0; i < p.length; i += 3) { r[i] = p[i] * c - p[i + 1] * s + x; r[i + 1] = p[i] * s + p[i + 1] * c + y; r[i + 2] = p[i + 2] + z; } return r; }, move = p => turn(p, [...at, z]), aim = n => s || c < 1 ? turn(n, [0, 0, 0]) : n; if (!holder) objects.push(g);
     for (const [m, mat] of [[t.wood, bark || t.kind.bark], [t.leaves, leaf || t.kind.leaf], ...(t.bloom.idx.length ? [[t.bloom, bloom || t.kind.bloom || 'white blossom']] : []), ...(t.heart?.idx.length ? [[t.heart, 'yellow heart']] : [])]) Object.assign(part(g, mat, null, own), { plant: true, pos: move(m.pos), nor: aim(m.nor), uv: m.uv, tone: m.tone, idx: m.idx, proxy: m === t.leaves ? { ...t.proxy, pos: Array.from(move(t.proxy.pos)), nor: Array.from(aim(t.proxy.nor)) } : null });
-    const r = t.trunk; if (solid !== false) solids.push({ P: Array.from({ length: 8 }, (_, i) => [at[0] + Math.cos(i * Math.PI / 4) * r, at[1] + Math.sin(i * Math.PI / 4) * r]), z0: z, z1: z + q.height * .7 });
+    const r = t.trunk; if (solid !== false) solids.push({ P: Array.from({ length: 8 }, (_, i) => [at[0] + Math.cos(i * Math.PI / 4) * r, at[1] + Math.sin(i * Math.PI / 4) * r]), z0: z, z1: z + q.height * .7, staged: loose || !!g.staged });
   };
   kit.view = (id, o) => { claim(id, 'view'); views.push({ id, name: o.name || id, eye: need(o.eye, `view ${id}: eye`), target: need(o.target, `view ${id}: target`) }); };
 
@@ -305,9 +315,22 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
     if (!fn) throw new Error(`option ${id}: "${chosen}" needs a build function (${here()})`); const keep = optionTag; optionTag = id; try { fn(); } finally { optionTag = keep; }
   };
 
+  // empty: a box ({ x, y, z }, z = height in the house as in placed.json) whose loose things are left out, whatever the user has put there, such as shelves in an `option` that shows them bare
+  const emptied = []; kit.empty = (...boxes) => emptied.push(...boxes);
+
   houseFn(kit);
   // when: { option: name } shows it only with that alternative, so each one keeps its own arrangement of loose things
-  for (const p of levels.length ? placed : []) { if (Object.entries(p.when || {}).some(([k, v]) => { const o = options.find(o => o.id === k); return o && o.chosen !== v; })) continue; level = levels.reduce((a, l) => l.z <= p.z + .5 && (a.z > p.z + .5 || l.z > a.z) ? l : a); try { kit.asset(p.asset, { ...p, z: p.z - level.z, src: 'placed.json' }); } catch (e) { warn(`"${p.id}" is left out: ${e.message}`, 'placed.json'); } }
+  for (const p of levels.length ? placed : []) { if (Object.entries(p.when || {}).some(([k, v]) => { const o = options.find(o => o.id === k); return o && o.chosen !== v; }) || emptied.some(b => [b.x, b.y, b.z].every((r, i) => (p.at[i] ?? p.z) >= r[0] && (p.at[i] ?? p.z) <= r[1]))) continue; level = levels.reduce((a, l) => l.z <= p.z + .5 && (a.z > p.z + .5 || l.z > a.z) ? l : a); try { kit.asset(p.asset, { staging: true, ...p, z: p.z - level.z, src: 'placed.json' }); } catch (e) { warn(`"${p.id}" is left out: ${e.message}`, 'placed.json'); } }
+
+  // ---- the electrical boxes of staged lamps: round, 4" across, open, with the wires capped. Let into the ceiling or wall; under a beam or anything else that hangs below the ceiling, a shallow one (1/2") screwed on. They stay out of `parts` (see the end)
+  if (boxes.some(b => b.by.staged)) { const keep = [holder, frame, level], cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; kit.material('box inside', { color: '#3b3d3e', rough: .8 }); kit.material('wire cap', { color: '#d9822b', rough: .5 }); kit.material('bare copper', { color: '#c07a4a', rough: .4, metal: .8 }); frame = { o: [0, 0], u: [1, 0], v: [0, 1], z: 0 };
+    for (const { by, level: L, p, n } of boxes) { if (!by.staged) continue; const down = n[2] < -.9; level = L; let N = n, z = p[2], out = .012;
+      if (down) { const over = roofs.filter(r => inPoly(r.edge, p[0], p[1])).map(r => ({ r, z: r.zAt(p[0], p[1]) })).filter(q => q.z > z - .05).sort((a, b) => a.z - b.z)[0]; if (over && over.z - z < 1.5) { const q = over.r.zAt, e = .05, g = [(q(p[0] + e, p[1]) - over.z) / e, (q(p[0], p[1] + e) - over.z) / e, -1], l = Math.hypot(...g); N = g.map(v => v / l); if (over.z - z < .05) z = over.z; else out = .5 / 12; } }
+      const h = Math.abs(N[2]) > .9 ? [1, 0, 0] : [0, 0, 1], c = cross3(N, h), l = Math.hypot(...c), U = c.map(v => v / l), V = cross3(N, U), at = (u, v, d) => [p[0], p[1], z].map((q, i) => q + U[i] * u + V[i] * v + N[i] * d), still = { solid: false }, rod = (a, b, r, mat) => kit.rod({ from: a, to: b, r, mat, seg: 40, ...still });
+      holder = { ...base(`electrical box, ${by.id}`, 'object', down ? { layer: 'roof' } : {}), src: by.src, option: by.option, staged: false, stands: `${by.kind} ${by.id}` };
+      rod(at(0, 0, -.01), at(0, 0, out), 2 / 12, 'steel'); rod(at(0, 0, out - .004), at(0, 0, out + .001), 1.8 / 12, 'box inside'); for (const s of [-1, 1]) rod(at(s * .125, 0, out), at(s * .125, 0, out + .008), .014, 'steel');
+      for (const [i, mat] of ['black', 'white', 'bare copper'].entries()) { const a = i * 2 * Math.PI / 3 + .5, q = (r, d, t = 0) => at(r * Math.cos(a + t), r * Math.sin(a + t), out + d); kit.tube({ points: [q(.03, 0), q(.05, .05), q(.075, .09, .2), q(.085, .125, .4)], r: .006, mat, ...still }); rod(q(.085, .11, .4), q(.09, .175, .45), .014, 'wire cap'); } }
+    [holder, frame, level] = keep; }
 
   // ================= turn the declarations into geometry
   const lowest = levels.filter(l => !walls.length || walls.some(w => w.L === l)).reduce((m, l) => (!m || l.z < m.z ? l : m), null), wallBy = new Map(walls.map(w => [w.id, w])), roofBy = new Map(roofs.map(r => [r.id, r]));
@@ -344,12 +367,16 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   const roundOf = o => o.round === 'bottom' ? [o.at + o.width / 2, o.sill + o.width / 2, o.width / 2, o.width / 2] : [o.at + o.width / 2, (o.sill + o.head) / 2, o.width / 2, (o.head - o.sill) / 2]; // 'bottom': a half circle below, straight sides and a flat top above
 
   // ---- walls
+  // where the front of a wall stops `drop` below its top, with the gutter in that step: how much lower the top is at a point, also for the wall around the corner
+  const steps = walls.filter(w => w.gutter?.drop), band = w => { const G = w.gutter, k = G.side === 'right' ? -1 : 1, f = k > 0 ? w.a : w.b; return [f, f - k * (G.in + G.wide)]; };
+  const sunk = p => { for (const w of steps) { const q = [p[0] - w.from[0], p[1] - w.from[1]], s = q[0] * w.u[0] + q[1] * w.u[1], d = q[0] * w.v[0] + q[1] * w.v[1], [f, h] = band(w), x = w.ends.map(e => Math.min(...e.ext)); if (d > Math.min(f, h) - .002 && d < Math.max(f, h) + .002 && s > x[0] - .002 && s < w.len - x[1] + .002) return w.gutter.drop; } return 0; };
   for (const w of walls) {
     const L = w.L, z0 = L.z + (w.z ?? 0), foot = L === lowest && !w.z ? Math.min(z0, site.ground) : z0, at = (s, d) => [w.from[0] + w.u[0] * s + w.v[0] * d, w.from[1] + w.u[1] * s + w.v[1] * d];
     const top = (s, d) => { const p = at(s, d); if (w.height !== undefined) return z0 + w.height; const r = roofOver(L, ...p); return r ? r.zAt(...p) : L.z + L.height; }; w.topAt = top; w.zBase = z0; w.at = at;
     const E = w.ends, faceEnds = { a: [E[0].ext[0], w.len - E[1].ext[0]], b: [E[0].ext[1], w.len - E[1].ext[1]] };
     const matAt = (s, side) => { const p = at(s, side > 0 ? w.a + .3 : w.b - .3), r = roomAt(L, ...p); return (side > 0 ? w.left : w.right) || r?.walls || site.exterior; }; w.matAt = matAt;
-    const breaks = new Set([0, w.len]); for (const h of w.holes) { breaks.add(h.at); breaks.add(h.at + h.width); }
+    const breaks = new Set([0, w.len]), G = w.gutter; if (G) { breaks.add(G.from); breaks.add(G.to); } for (const h of w.holes) { breaks.add(h.at); breaks.add(h.at + h.width); }
+    for (const o of steps) if (o !== w) { const t = w.u[0] * o.v[0] + w.u[1] * o.v[1]; if (Math.abs(t) > .5) breaks.add((band(o)[1] - (w.from[0] - o.from[0]) * o.v[0] - (w.from[1] - o.from[1]) * o.v[1]) / t); }
     for (const r of rooms) if (r.L === L) for (const p of r.outline) { const q = [p[0] - w.from[0], p[1] - w.from[1]]; if (Math.abs(q[0] * w.v[0] + q[1] * w.v[1]) < 1) breaks.add(q[0] * w.u[0] + q[1] * w.u[1]); }
     for (const r of roofs) if (r.L === L) for (const p of r.planes) for (const q of r.planes) { if (p === q) continue; const d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]], den = d[1] * w.u[0] + d[2] * w.u[1]; if (Math.abs(den) > 1e-6) breaks.add(-(d[0] + d[1] * w.from[0] + d[2] * w.from[1]) / den); }
     const topMat = s => w.height === undefined ? 'cut' : w.top || matAt(clamp(s, .02, w.len - .02), 1);
@@ -357,12 +384,15 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
     for (const [side, d, ends] of [[1, w.a, faceEnds.a], [-1, w.b, faceEnds.b]]) for (const [p, q] of strips(ends)) {
       const m = (p + q) / 2, holes = w.holes.filter(h => m > h.at && m < h.at + h.width && (!h.only || h.only === side)).sort((x, y) => x.sill - y.sill), out = [w.v[0] * side, w.v[1] * side, 0], mat = matAt(clamp(m, .02, w.len - .02), side); let z = foot;
       const quad = (a, b0, b1) => { if (Math.max(b0, b1) - a > .001) face(w, mat, [[...at(p, d), a], [...at(q, d), a], [...at(q, d), Math.max(a, b1)], [...at(p, d), Math.max(a, b0)]], out); };
-      for (const h of holes) { quad(z, L.z + h.sill, L.z + h.sill); z = L.z + h.head; } quad(z, top(p, d), top(q, d));
+      for (const h of holes) { quad(z, L.z + h.sill, L.z + h.sill); z = L.z + h.head; } const less = steps.length ? sunk(at(m, d)) : 0; quad(z, top(p, d) - less, top(q, d) - less);
       for (const h of holes) if (h.round && Math.abs(p - h.at) < .01) { const [cx, cz, rx, rz] = roundOf(h), N = 14, M = matAt(cx, side); for (const sx of [1, -1]) for (const sz of h.round === 'bottom' ? [-1] : [1, -1]) for (let i = 0; i < N; i++) { const A = [i, i + 1].map(k => k / N * Math.PI / 2).map(t => [cx + sx * rx * Math.cos(t), cz + sz * rz * Math.sin(t)]); face(w, M, [[cx + sx * rx, cz + sz * rz], ...A].map(([s, z]) => [...at(s, d), L.z + z]), out); } }
     }
-    for (const [p, q] of strips([Math.max(faceEnds.a[0], faceEnds.b[0]), Math.min(faceEnds.a[1], faceEnds.b[1])])) { const P = [[p, w.a], [q, w.a], [q, w.b], [p, w.b]]; face(w, topMat((p + q) / 2), P.map(([s, d]) => [...at(s, d), top(s, d)]), [0, 0, 1]); if (w.z > 0) face(w, w.edge || matAt(clamp((p + q) / 2, .02, w.len - .02), 1), P.map(([s, d]) => [...at(s, d), z0]), [0, 0, -1]); }
-    [0, 1].forEach(e => { const A = faceEnds.a[e], B = faceEnds.b[e], m = e ? Math.min(A, B) : Math.max(A, B); if (Math.abs(A - B) > .001) face(w, topMat(A), [[A, w.a], [B, w.b], [m, A === m ? w.b : w.a]].map(([s, d]) => [...at(s, d), top(s, d)]).filter((q, i, l) => !i || dist(q, l[0]) > EPS), [0, 0, 1]); }); // the mitred corners
-    [0, 1].forEach(e => { if (!E[e].cap) return; const s = e ? w.len : 0, k = e ? 1 : 0, ta = top(s, w.a), tb = top(s, w.b), hi = Math.max(ta, tb); let open = [[foot, hi]];
+    for (const [p, q] of strips([Math.max(faceEnds.a[0], faceEnds.b[0]), Math.min(faceEnds.a[1], faceEnds.b[1])])) { const P = [[p, w.a], [q, w.a], [q, w.b], [p, w.b]], flat = (a, b, m, k = 0) => face(w, m, [[p, a], [q, a], [q, b], [p, b]].map(([s, d]) => [...at(s, d), top(s, d) - k]), [0, 0, 1]);
+      if (G && p > G.from - .001 && q < G.to + .001) { const k = G.side === 'right' ? -1 : 1, f = k > 0 ? w.a : w.b, g = f - k * G.in, h = g - k * G.wide, up = (A, B, n) => face(w, G.mat, [[...A, 0], [...B, 0], [...B, 1], [...A, 1]].map(([s, d, t]) => [...at(s, d), top(s, d) - (t ? (A[1] === h && B[1] === h ? 0 : low) : low + G.deep)]), n), low = G.drop || 0; flat(f, g, G.top || topMat((p + q) / 2), low); flat(h, k > 0 ? w.b : w.a, topMat((p + q) / 2)); flat(g, h, G.mat, low + G.deep); // a trough sunk into the top
+        up([p, g], [q, g], [-w.v[0] * k, -w.v[1] * k, 0]); up([p, h], [q, h], [w.v[0] * k, w.v[1] * k, 0]); if (p < G.from + .001) up([p, g], [p, h], [...w.u, 0]); if (q > G.to - .001) up([q, g], [q, h], [-w.u[0], -w.u[1], 0]); } else if (G?.drop) { const [f, h] = band(w), k = f > h ? 1 : -1; flat(f, h, G.top || topMat((p + q) / 2), G.drop); flat(h, k > 0 ? w.b : w.a, topMat((p + q) / 2)); face(w, G.mat, [[p, G.drop], [q, G.drop], [q, 0], [p, 0]].map(([s, t]) => [...at(s, h), top(s, h) - t]), [w.v[0] * k, w.v[1] * k, 0]); } else flat(w.a, w.b, topMat((p + q) / 2));
+       if (w.z > 0) face(w, w.edge || matAt(clamp((p + q) / 2, .02, w.len - .02), 1), P.map(([s, d]) => [...at(s, d), z0]), [0, 0, -1]); }
+    [0, 1].forEach(e => { const A = faceEnds.a[e], B = faceEnds.b[e], m = e ? Math.min(A, B) : Math.max(A, B); if (Math.abs(A - B) > .001 && !(steps.length && (sunk(at(A, w.a)) || sunk(at(B, w.b))))) face(w, topMat(A), [[A, w.a], [B, w.b], [m, A === m ? w.b : w.a]].map(([s, d]) => [...at(s, d), top(s, d)]).filter((q, i, l) => !i || dist(q, l[0]) > EPS), [0, 0, 1]); }); // the mitred corners
+    [0, 1].forEach(e => { if (!E[e].cap) return; if (G?.drop) { const s = e ? w.len : 0, [f, h] = band(w), back = f === w.a ? w.b : w.a; for (const [a, b, t] of [[f, h, G.drop], [h, back, 0]]) face(w, w.edge || matAt(clamp(s, .02, w.len - .02), 1), [[...at(s, a), foot], [...at(s, b), foot], [...at(s, b), top(s, b) - t], [...at(s, a), top(s, a) - t]], [w.u[0] * (e ? 1 : -1), w.u[1] * (e ? 1 : -1), 0]); return; } const s = e ? w.len : 0, k = e ? 1 : 0, ta = top(s, w.a), tb = top(s, w.b), hi = Math.max(ta, tb); let open = [[foot, hi]];
       for (const [a, b] of E[e].by || []) open = open.flatMap(([p, q]) => [[p, Math.min(q, L.z + a)], [Math.max(p, L.z + b), q]]).filter(([p, q]) => q - p > .005);
       for (const [p, q] of open) face(w, w.edge || matAt(clamp(s, .02, w.len - .02), 1), [[...at(faceEnds.a[k], w.a), p], [...at(faceEnds.b[k], w.b), p], [...at(faceEnds.b[k], w.b), Math.max(p, Math.min(q, tb))], [...at(faceEnds.a[k], w.a), Math.max(p, Math.min(q, ta))]], [w.u[0] * (e ? 1 : -1), w.u[1] * (e ? 1 : -1), 0]); });
     // what a person bumps into: solid runs between openings one can walk through
@@ -374,7 +404,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   for (const o of openings) {
     const w = o.wall; if (!w) continue; const z = w.L.z, F0 = { o: w.from, u: w.u, v: w.v, z }, [s0, s1, z0, z1] = [o.at, o.at + o.width, o.sill, o.head], trim = o.trim || 'trim', mid = (w.a + w.b) / 2, B = (m, s, d, h, dyn) => boxIn(o, m, F0, s, d, h, dyn), P = (s, d, h) => [...w.at(s, d), z + h];
     if (o.outsideFrame && !materials[o.outsideFrame]) { warn(`unknown material "${o.outsideFrame}" on "${o.id}"`, o.src); o.outsideFrame = null; }
-    const nz = [0, 0, 1], u = [...w.u, 0]; if (o.outside) { const s = roomAt(w.L, ...w.at((s0 + s1) / 2, w.a + .3)) ? -1 : 1; if (!materials[o.outside]) warn(`unknown material "${o.outside}" on "${o.id}"`, o.src); else o.two = { mat: o.outside, mats: new Set([trim, o.frame || trim, o.mat || 'trim']), o: w.at(0, o.kind === 'door' && /^(swing|double)$/.test(o.type || 'swing') ? (o.into === 'right' ? w.b + .146 : w.a - .146) : mid), v: w.v.map(v => v * s) }; } // a hinged door changes over at its leaf
+    const nz = [0, 0, 1], u = [...w.u, 0]; if (o.outside) { const s = roomAt(w.L, ...w.at((s0 + s1) / 2, w.a + .3)) ? -1 : 1; if (!materials[o.outside]) warn(`unknown material "${o.outside}" on "${o.id}"`, o.src); else o.two = { mat: o.outside, fixed: o.kind === 'door' && o.outsideFrame, /* a door's frame and stops, when they differ from its leaf */ mats: new Set([trim, o.frame || trim, o.mat || 'trim']), o: w.at(0, o.kind === 'door' && /^(swing|double)$/.test(o.type || 'swing') ? (o.into === 'right' ? w.b + .146 : w.a - .146) : mid), v: w.v.map(v => v * s) }; } // a hinged door changes over at its leaf
     if (o.round) { // reveal, frame ring and a disc of glass
       const [cx, cz, rx, rz] = roundOf(o), f = o.rail ?? .12, fm = o.frame || trim, TAU = Math.PI * 2, flat = o.round === 'bottom', n = 56; o.rooms = [w.a + .3, w.b - .3].map(d => roomAt(w.L, ...w.at(cx, d))?.id || null);
       if (flat && o.head < cz) warn(`window "${o.id}" is too low for a round bottom: it needs at least half its width in height`, o.src);
@@ -386,10 +416,11 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
       if (site.spacer && o.rooms.includes(null)) for (const { a, b, inn } of ring) { const S = site.spacer, k = f + OUT; piece = { g: [0, 0, 1], at: a(k, mid) }; face(o, S, [a(k, mid + SP), b(k, mid + SP), b(k, mid - SP), a(k, mid - SP)], inn); for (const s of [1, -1]) face(o, S, [a(f, mid + s * SP), b(f, mid + s * SP), b(k, mid + s * SP), a(k, mid + s * SP)], [w.v[0] * s, w.v[1] * s, 0]); }
       piece = null; face(o, 'glass', ring.map(q => q.a(f, mid)), [...w.v, 0]); continue;
     }
-    if (o.only) { const a = o.only > 0 ? w.a : w.b, b = a - o.only * o.niche, m = o.trim || w.matAt((s0 + s1) / 2, o.only); for (const [s, k] of [[s0, 1], [s1, -1]]) face(o, m, [P(s, a, z0), P(s, b, z0), P(s, b, z1), P(s, a, z1)], u.map(v => v * k)); for (const [h, k] of [[z0, 1], [z1, -1]]) face(o, m, [P(s0, a, h), P(s1, a, h), P(s1, b, h), P(s0, b, h)], [0, 0, k]);
+    if (o.only) { const a = o.only > 0 ? w.a : w.b, b = a - o.only * o.niche, m = o.trim || w.matAt((s0 + s1) / 2, o.only), P = (s, d, h) => [...w.at(s, d), Math.min(z + h, w.topAt(s, d))]; /* one that reaches past the wall's top ends at the roof */ for (const [s, k] of [[s0, 1], [s1, -1]]) face(o, m, [P(s, a, z0), P(s, b, z0), P(s, b, z1), P(s, a, z1)], u.map(v => v * k)); face(o, m, [P(s0, a, z1), P(s1, a, z1), P(s1, b, z1), P(s0, b, z1)], [0, 0, -1]);
+      let foot = [[s0, s1]]; for (const h of w.holes) if (!h.only && Math.abs(h.head - z0) < .01) foot = foot.flatMap(([p, r]) => [[p, Math.min(r, h.at)], [Math.max(p, h.at + h.width), r]]).filter(([p, r]) => r - p > .001); for (const [p, r] of foot) face(o, m, [P(p, a, z0), P(r, a, z0), P(r, b, z0), P(p, b, z0)], [0, 0, 1]); // open toward a window or door right below it
       face(o, o.back || m, [P(s0, b, z0), P(s1, b, z0), P(s1, b, z1), P(s0, b, z1)], [w.v[0] * o.only, w.v[1] * o.only, 0]); o.rooms = [roomAt(w.L, ...w.at((s0 + s1) / 2, a + o.only * .3))?.id || null]; continue; }
     face(o, trim, [P(s0, w.a, z0), P(s0, w.b, z0), P(s0, w.b, z1), P(s0, w.a, z1)], u); face(o, trim, [P(s1, w.a, z0), P(s1, w.b, z0), P(s1, w.b, z1), P(s1, w.a, z1)], u.map(v => -v));
-    face(o, trim, [P(s0, w.a, z1), P(s1, w.a, z1), P(s1, w.b, z1), P(s0, w.b, z1)], [0, 0, -1]); const sides = [w.a + .3, w.b - .3].map(d => roomAt(w.L, ...w.at((s0 + s1) / 2, d)));
+    const over = w.holes.find(h => h.only && Math.abs(h.sill - z1) < .01 && h.at < s0 + .02 && h.at + h.width > s1 - .02), ha = w.a - (over?.only > 0 ? over.niche : 0), hb = w.b + (over?.only < 0 ? over.niche : 0); face(o, trim, [P(s0, ha, z1), P(s1, ha, z1), P(s1, hb, z1), P(s0, hb, z1)], [0, 0, -1]); const sides = [w.a + .3, w.b - .3].map(d => roomAt(w.L, ...w.at((s0 + s1) / 2, d)));
     const up = z0 > .01 ? 0 : .02; // a threshold lies just over the floor; a window sill closes the wall exactly, or daylight shows under it
     if (z0 > .01 || !sides[0] || !sides[1]) face(o, z0 > .01 ? trim : o.threshold || 'concrete', [P(s0, w.a, z0 + up), P(s1, w.a, z0 + up), P(s1, w.b, z0 + up), P(s0, w.b, z0 + up)], nz);
     o.rooms = sides.map(r => r?.id || null);
@@ -410,7 +441,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
     if (o.kind === 'door') {
       const type = o.type || 'swing', leafMat = o.mat || 'trim', th = .146, into = o.into === 'right' ? -1 : 1, hinge = o.hinge === 'end' ? 1 : 0, isOpen = o.open ? 1 : 0;
       // a leaf with a small window cut into it. lite: from = distances from the closing edge, z = its heights, bars: { up, level } = shares of its width (from that edge) and of its height (from the top), wide = their width, deep = how far the glass lies behind the room side
-      const peek = ([a, b], d, dyn) => { const L = o.lite, D = [d - th / 2, d + th / 2], h = [.021, z1 - .012], e = hinge ? a : b, k = hinge ? 1 : -1, q = L.from.map(v => e + k * v).sort((x, y) => x - y), [p0, p1] = need(L.z, `door ${o.id}: lite.z`), n = [...w.v, 0], neg = n.map(v => -v), un = u.map(v => -v), rn = sides[0] || !sides[1] ? 1 : -1, F = v => d + rn * (th / 2 - v), out = o.outside && materials[o.outside] ? o.outside : leafMat;
+      const peek = ([a, b], d, dyn) => { const L = o.lite, D = [d - th / 2, d + th / 2], h = [.021, z1 - .012], e = hinge ? a : b, k = hinge ? 1 : -1, q = L.from.map(v => e + k * v).sort((x, y) => x - y), [p0, p1] = need(L.z, `door ${o.id}: lite.z`), n = [...w.v, 0], neg = n.map(v => -v), un = u.map(v => -v), rn = sides[0] || !sides[1] ? 1 : -1, F = v => d + rn * (th / 2 - v), out = L.outside && materials[L.outside] ? L.outside : o.outside && materials[o.outside] ? o.outside : leafMat;
         if (q[0] < a + .1 || q[1] > b - .1 || p0 < .2 || p1 > z1 - .1) warn(`the window in door "${o.id}" comes too close to the door's edge`, o.src);
         as({ g: nz, flat: u, at: P(a, D[0], h[0]) }, () => { for (const [y, N] of [[D[0], neg], [D[1], n]]) for (const [s, t] of [[[a, q[0]], h], [[q[1], b], h], [q, [h[0], p0]], [q, [p1, h[1]]]]) face(o, leafMat, [P(s[0], y, t[0]), P(s[1], y, t[0]), P(s[1], y, t[1]), P(s[0], y, t[1])], N, dyn);
           for (const [s, N] of [[a, un], [b, u]]) face(o, leafMat, [P(s, D[0], h[0]), P(s, D[1], h[0]), P(s, D[1], h[1]), P(s, D[0], h[1])], N, dyn); for (const [z, N] of [[h[0], [0, 0, -1]], [h[1], nz]]) face(o, leafMat, [P(a, D[0], z), P(b, D[0], z), P(b, D[1], z), P(a, D[1], z)], N, dyn); });
@@ -531,7 +562,8 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   for (const s of stairs) {
     const L = dist(need(s.from, `stair ${s.id}: from`), need(s.to, `stair ${s.id}: to`)), u = [(s.to[0] - s.from[0]) / L, (s.to[1] - s.from[1]) / L], v = [-u[1], u[0]], n = s.risers || Math.round((s.z1 - s.z0) / .604), R = (s.z1 - s.z0) / n, T = L / Math.max(1, n - 1), fr = { o: s.from, u, v, z: 0 };
     if (R > .66) warn(`stair "${s.id}": risers are ${(R * 12).toFixed(1)} in, steep for a house (code maximum is about 7 3/4 in)`, s.src);
-    for (let i = 0; i < n - 1; i++) { const y = s.z0 + R * (i + 1); boxIn(s, s.mat, fr, [i * T - .08, (i + 1) * T], [-s.width / 2, s.width / 2], [y - .1, y]); if (!s.openRisers) boxIn(s, s.riser || 'trim', fr, [i * T, i * T + .06], [-s.width / 2, s.width / 2], [y - R, y - .1]); }
+    const lip = s.block ? 0 : .08, t = s.block ? .004 : .1; // block: solid steps of brick or stone, whose front runs up to the tread
+    for (let i = 0; i < n - 1; i++) { const y = s.z0 + R * (i + 1); boxIn(s, s.mat, fr, [i * T - lip, (i + 1) * T], [-s.width / 2, s.width / 2], [y - t, y]); if (!s.openRisers) boxIn(s, s.riser || 'trim', fr, [i * T, i * T + .06], [-s.width / 2, s.width / 2], [y - R, y - t]); }
     const P = (a, d) => [s.from[0] + u[0] * a + v[0] * d, s.from[1] + u[1] * a + v[1] * d]; ramps.push({ P: [P(0, -s.width / 2), P(L, -s.width / 2), P(L, s.width / 2), P(0, s.width / 2)], from: s.from, u, L, z0: s.z0, z1: s.z1 });
   }
 
@@ -547,8 +579,8 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [] } = {
   const framed = frameWalls(walls, recipes, warn); for (const b of bones) if (!objects.some(o => o.id === b.id)) warn(`structure: there is no object "${b.id}"`, b.src);
   const slim = ({ L, wall, ends, zAt, topAt, at, holes, ...o }) => o;
   return {
-    site, levels, materials, assets, options, warnings, placed, solids, floors, ramps, parts: [...parts.values()].filter(p => p.idx.length),
+    site, levels, materials, assets, options, warnings, placed, solids, floors, ramps, parts: [...parts.values()].filter(p => p.idx.length && !p.stands), boxes: [...parts.values()].filter(p => p.stands), // boxes: shown only while staging is off (app/staging.js)
     walls: walls.map(w => ({ ...slim(w), at: w.at, topAt: w.topAt, zBase: w.zBase, holes: w.holes.map(h => h.id) })), openings: openings.filter(o => o.wall).map(({ wall, L, two, ...o }) => o), rooms: rooms.map(r => ({ ...slim(r), holes: r.holes, z: r.L.z + (r.z ?? 0) })), roofs: roofs.map(r => ({ ...slim(r), zAt: r.zAt })), skylights, stairs, objects, views, casements, lamps, paddles, circuits, breakers, devices, fixtures, details, drawings: sheets,
-    framing: { members: [...framed.members, ...sticks], walls: framed.report, bones },
+    framing: { members: [...framed.members, ...sticks], walls: framed.report, bones, pipes },
   };
 }

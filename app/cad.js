@@ -1,8 +1,8 @@
 // The 3D file viewer in Plans: shows a CAD or 3D file by itself, to turn around and look at. It never touches the house model.
 // Rhino files are read with Rhino's own reader (rhino3dm, MIT), everything else with three.js loaders, which are only fetched when needed.
 import * as THREE from 'three';
-import { fileUrl } from './units.js'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-export const SHEET = /\.(pdf|png|jpe?g|webp)$/i, MODEL = /\.(3dm|obj|stl|ply|glb|dae|fbx|3ds)$/i;
+import { fileUrl, readAs } from './units.js'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+export const SHEET = /\.(pdf|png|jpe?g|webp|dxf)$/i, MODEL = /\.(3dm|obj|stl|ply|glb|dae|fbx|3ds)$/i;
 const url = fileUrl, TINTS = ['#d8d3c8', '#8d99a6', '#b08968', '#6f7f8f', '#a9b48c', '#c4a98a', '#9fb0b8'];
 const FEET = { Millimeters: 1 / 304.8, Centimeters: 1 / 30.48, Meters: 1 / .3048, Kilometers: 1000 / .3048, Inches: 1 / 12, Feet: 1, Yards: 3, Miles: 5280 };
 const face = c => new THREE.MeshStandardMaterial({ color: c, roughness: .9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), LOADERS = { obj: ['OBJLoader'], stl: ['STLLoader', 1], ply: ['PLYLoader', 1], glb: ['GLTFLoader'], dae: ['ColladaLoader'], fbx: ['FBXLoader'], '3ds': ['TDSLoader'] };
@@ -24,7 +24,7 @@ async function read(house, file) {
 export class ModelView {
   constructor(canvas) { this.c = canvas; const R = this.R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); R.setPixelRatio(Math.min(devicePixelRatio, 2)); this.scene = new THREE.Scene(); this.scene.add(new THREE.HemisphereLight('#ffffff', '#9a9286', 2)); const s = this.sun = new THREE.DirectionalLight('#ffffff', 2.2); this.scene.add(s, s.target); this.cam = new THREE.PerspectiveCamera(35, 1, .1, 1e5); this.orbit = new OrbitControls(this.cam, canvas); this.orbit.addEventListener('change', () => this.draw()); }
   async show(house, file) {
-    const my = this.token = {}, key = `${house}/${file}`; if (this.key === key) return this.draw(); const m = await read(house, file); if (this.token !== my) return; if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { o.geometry?.dispose(); for (const x of [o.material].flat()) x?.dispose?.(); }); }
+    const my = this.token = {}, key = `${readAs(house)}/${file}`; if (this.key === key) return this.draw(); const m = await read(house, file); if (this.token !== my) return; if (this.root) { this.scene.remove(this.root); this.root.traverse(o => { o.geometry?.dispose(); for (const x of [o.material].flat()) x?.dispose?.(); }); }
     const root = this.root = new THREE.Group(); root.add(m.g); if (m.zUp) m.g.rotation.x = -Math.PI / 2; let tris = 0; root.traverse(o => { if (o.isMesh) tris += (o.geometry.index?.count || o.geometry.attributes.position.count) / 3; }); if (tris < 3e5) { const L = [], mat = new THREE.LineBasicMaterial({ color: '#3a4148', transparent: true, opacity: .45 }); root.traverse(o => { if (o.isMesh) L.push(o); }); for (const o of L) o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 25), mat)); }
     this.scene.add(root); this.key = key; root.updateMatrixWorld(true); const b = this.box = new THREE.Box3().setFromObject(root); if (b.isEmpty()) throw new Error('there is nothing in it that can be drawn'); const s = b.getSize(new THREE.Vector3()), k = FEET[m.unit], f = v => k ? `${Math.round(v * k * 10) / 10}'` : `${+v.toPrecision(3)}`;
     this.info = `${f(s.x)} × ${f(s.z)}, ${f(s.y)} high${k ? '' : ' (units not given)'}${m.missed ? ` · ${m.missed} piece${m.missed > 1 ? 's' : ''} of a kind not shown` : ''}`; this.fit();

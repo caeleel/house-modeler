@@ -40,7 +40,7 @@ export default kit => {
       box({ x: [-0.05, 12.05], y: [-0.08, 2], z: [2.95, 3.02], mat: top });
     });
   }
-  object('table', { at: [12, 6], turn: 20 }, () => {
+  object('table', { at: [12, 6], turn: 20, staging: true }, () => {
     cyl({ at: [0, 0], r: 2, z: [2.3, 2.42], mat: 'walnut' });
     cyl({ at: [0, 0], r: 0.2, z: [0, 2.3], mat: 'black' });
   });

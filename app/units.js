@@ -7,5 +7,9 @@ export function parseLength(t) {
   const i = t.match(new RegExp(`^${N}\\s*"$`)); if (i) return num(i[1]) / 12 || null; return /^\d*\.?\d+$/.test(t) && +t > 0 ? +t : null;
 }
 export const feet = v => { const s = Math.round(Math.abs(v) * 24) / 2, f = Math.floor(s / 12), i = s - f * 12; return `${v < 0 ? '-' : ''}${f}'-${Math.floor(i)}${i % 1 ? ' 1/2' : ''}"`; };
+// an older version of the house that is being looked at (history.js): its files come out of git, under houses/<id>@<version>/. turn goes up when the files change to another branch, so that nothing read before is used again
+export const past = { v: null, turn: 0 }; export const folder = house => past.v ? `${house}@${past.v.hash}` : house, readAs = house => `${folder(house)}~${past.turn}`;
 // a file in Plans: the user's are in reference/, the pictures Claude made are listed as working/<name>
-export const fileUrl = (house, f) => `/houses/${house}/${f.startsWith('working/') ? 'working' : 'reference'}/${encodeURIComponent(f.replace(/^working\//, ''))}`;
+export const fileUrl = (house, f) => `/houses/${folder(house)}/${f.startsWith('working/') ? 'working' : 'reference'}/${encodeURIComponent(f.replace(/^working\//, ''))}`;
+// for measuring: feet, inches and fractions down to 1/`part` of an inch
+export const exact = (v, part = 16) => { const s = Math.round(Math.abs(v) * 12 * part), f = Math.floor(s / 12 / part), i = Math.floor(s / part) - f * 12; let n = s % part, d = part; while (n && n % 2 === 0) { n /= 2; d /= 2; } return `${f}'-${i}${n ? ` ${n}/${d}` : ''}"`; };
