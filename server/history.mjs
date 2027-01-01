@@ -14,15 +14,19 @@ export async function history(d) {
   return { tracked: true, branch, main, unsaved: changed.length, files: changed.slice(0, 40), branches: branches.sort((a, b) => (b.name === main) - (a.name === main)) };
 }
 
-// one change at a time. what: 'start' | 'save' { note } | 'branch' { name, from } | 'switch' { name }
+// one change at a time. what: 'start' | 'save' { note } | 'branch' { name, from } | 'switch' { name } | 'delete' { name, head } (head = its last version as the user saw it)
 let busy = Promise.resolve(); export const change = (d, o) => { const p = busy.then(() => doit(d, o)); busy = p.catch(() => { }); return p; };
-async function doit(d, { what, note, name, from }) {
+async function doit(d, { what, note, name, from, head }) {
   if (what === 'start') { if (own(d)) fail(409, 'This house already keeps versions.'); if (await toolOwns(d)) fail(409, 'This house belongs to the tool.'); const f = path.join(d, '.gitignore'); if (!fs.existsSync(f)) fs.writeFileSync(f, '.DS_Store\n.*.tmp\n'); await git(d, ['init', '-b', 'main']); return; }
   if (!own(d)) fail(409, 'This house keeps no versions yet.'); if (['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD'].some(f => fs.existsSync(path.join(d, '.git', f)))) fail(409, 'Two versions are being joined right now. That has to be finished first.');
   if (what === 'save') { const text = String(note || '').trim().slice(0, 2000); if (!text) fail(400, 'Write a few words about what changed.'); if (!(await unsaved(d)).length) fail(409, 'Nothing has changed since the last version.'); if (!branchOf(d)) fail(409, 'No branch is open. Start one first.'); await git(d, ['add', '-A']); await git(d, ['commit', '-m', text]); return; }
   if (typeof name !== 'string' || what === 'branch' && !NAME.test(name)) fail(400, 'Use letters, numbers and dashes for the name.'); const there = !!await quiet(d, ['rev-parse', '--verify', '-q', `refs/heads/${name}`]), clean = async () => { const n = (await unsaved(d)).length; if (n) fail(409, `${n} file${n > 1 ? 's have' : ' has'} changes that are not saved. Save a version first.`); };
   if (what === 'branch') { if (there) fail(409, `There is already a branch called "${name}".`); if (!await quiet(d, ['rev-parse', '--verify', '-q', 'HEAD'])) fail(409, 'Save a first version before starting a branch.'); if (from) { if (!HASH.test(from)) fail(400, 'unknown version'); await clean(); } await git(d, ['switch', '-c', name, ...from ? [from] : []]); return; } // from now on: unsaved changes come along
-  if (what === 'switch') { if (!there) fail(404, `There is no branch called "${name}".`); await clean(); await git(d, ['switch', name]); return; } fail(400, 'bad request');
+  if (what === 'switch') { if (!there) fail(404, `There is no branch called "${name}".`); await clean(); await git(d, ['switch', name]); return; }
+  if (what === 'delete') { // never the open or the main one. Its last version stays findable under refs/deleted, so git keeps everything in it and a branch deleted by mistake can be brought back
+    if (!there) fail(404, `There is no branch called "${name}".`); const h = await history(d); if (name === h.branch) fail(409, 'You are on this branch. Switch to another one first.'); if (name === h.main) fail(409, 'The main branch cannot be deleted.');
+    if (!HASH.test(head || '') || head !== h.branches.find(b => b.name === name)?.head) fail(409, 'This branch has changed meanwhile. Look at it again first.'); await git(d, ['update-ref', `refs/deleted/${head.slice(0, 12)}/${name}`, head]); await git(d, ['branch', '-D', '--', name]); return;
+  } fail(400, 'bad request');
 }
 
 // ---- an old version. A file in it, straight out of git

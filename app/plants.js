@@ -39,7 +39,7 @@ function picture(kind) {
   const d = g.getImageData(0, 0, N, N).data, o = new Uint8Array(d.length); let sum = 0, w = 0; for (let i = 0; i < d.length; i += 4) { sum += (d[i] / 255) ** 2.2 * d[i + 3]; w += d[i + 3]; } const avg = sum / w, a8 = Math.round(avg ** (1 / 2.2) * 255); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = (y * N + x) * 4, j = ((N - 1 - y) * N + x) * 4; for (let k = 0; k < 3; k++) o[j + k] = d[i + 3] > 40 ? d[i + k] : a8; o[j + 3] = d[i + 3]; }
   const t = new THREE.DataTexture(o, N, N); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true; const q = { t, avg }; made.set(kind, q); return q;
 }
-export const mark = { value: 0 }; // 1 while the pencil view takes its picture: leaves and bark then say so in its alpha (pencil.js), and so do lampshades (`lit` in scene.js)
+export const mark = { value: 0 }; // 2 for the painted plants (foliage.js), where lawns say so too; 1 while the pencil view takes its picture: leaves and bark then say so in its alpha (pencil.js), and so do lampshades (`lit` in scene.js)
 export function plantMaterial(m, light, white, WB) {
   const pic = m.leaf && picture(m.leaf), o = new THREE.MeshStandardMaterial({ color: m.color, roughness: m.rough ?? .7, side: m.leaf ? THREE.DoubleSide : THREE.FrontSide }); if (pic) { o.map = pic.t; o.color.multiplyScalar(1 / pic.avg); o.alphaTest = .5; o.alphaToCoverage = true; } o.shadowSide = THREE.DoubleSide;
   o.onBeforeCompile = s => {

@@ -39,7 +39,7 @@ export function bundle(B) {
   }
 
   // ---------- host: everything one can see or change, sent when it changes
-  const r4 = v => Math.round(v * 1e4) / 1e4, snap = () => ({ mode: S.mode, choices: H.choices(), cam: [...S.pos, S.yaw, S.pitch, S.duck].map(r4), orbit: S.mode === 'overview' ? [S.orbit.object.position, S.orbit.target].map(v => v.toArray().map(r4)) : null, fov: [S.cam.fov, S.orbit.object.fov], sun: [S.hour, S.day], open: [...S.open], lamps: [...S.switched], levels: Object.fromEntries(S.levels), staging: H.staging(), pencil: !!S.pencilOn, roof: !!S.roof, upTo: S.upTo || null, sel: S.clean ? [] : S.sel, marks: S.clean ? [] : H.marks().filter(m => m.mode === '3d').map(m => ({ mode: '3d', on: [], pts: m.pts.map(p => p.map(r4)) })) });
+  const r4 = v => Math.round(v * 1e4) / 1e4, snap = () => ({ mode: S.mode, choices: H.choices(), cam: [...S.pos, S.yaw, S.pitch, S.duck].map(r4), orbit: S.mode === 'overview' ? [S.orbit.object.position, S.orbit.target].map(v => v.toArray().map(r4)) : null, fov: [S.cam.fov, S.orbit.object.fov], sun: [S.hour, S.day], open: [...S.open], lamps: [...S.switched], levels: Object.fromEntries(S.levels), staging: H.staging(), pencil: !!S.pencilOn, foliage: !!S.foliageOn, roof: !!S.roof, upTo: S.upTo || null, sel: S.clean ? [] : S.sel, marks: S.clean ? [] : H.marks().filter(m => m.mode === '3d').map(m => ({ mode: '3d', on: [], pts: m.pts.map(p => p.map(r4)) })) });
   function tell() { if (!online || ws.readyState !== 1) return; const now = snap(), s = {}; for (const k in now) { const j = JSON.stringify(now[k]); if (last[k] !== j) { last[k] = j; s[k] = now[k]; } } if (Object.keys(s).length) ws.send(JSON.stringify({ t: 'state', s })); }
 
   // ---------- guest: takes over what came
@@ -47,7 +47,7 @@ export function bundle(B) {
     if (s.staging !== undefined) H.stage(s.staging);
     if (s.levels) B.info.lights = s.levels; // a rebuilt model starts from these
     if (s.choices && JSON.stringify(s.choices) !== JSON.stringify(H.choices())) H.choose(s.choices);
-    if (s.mode && s.mode !== S.mode) H.go(s.mode); if (s.pencil !== undefined) H.pencil(s.pencil); if (s.roof !== undefined || s.upTo !== undefined) { if (s.roof !== undefined) S.roof = s.roof; if (s.upTo !== undefined) S.upTo = s.upTo; S.visible(); }
+    if (s.mode && s.mode !== S.mode) H.go(s.mode); if (s.pencil !== undefined) H.pencil(s.pencil); if (s.foliage !== undefined) H.foliage(s.foliage); if (s.roof !== undefined || s.upTo !== undefined) { if (s.roof !== undefined) S.roof = s.roof; if (s.upTo !== undefined) S.upTo = s.upTo; S.visible(); }
     if (s.fov) { S.setFov('walk', s.fov[0]); S.setFov('overview', s.fov[1]); }
     if (s.open) { S.open.clear(); for (const [k, v] of s.open) S.open.set(k, v); } if (s.lamps) { S.switched.clear(); for (const [k, v] of s.lamps) S.switched.set(k, v); } if (s.levels) S.levels = new Map(Object.entries(s.levels));
     if (s.sun) { [S.hour, S.day] = s.sun; S.light(); H.sun(); } else if (s.open || s.lamps || s.levels) { S.shine(); S.soft.sun(S.dir, S.lampsOn()); }

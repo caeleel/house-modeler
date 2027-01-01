@@ -123,9 +123,9 @@ fn between(i: u32, c: vec3f, R: f32) -> bool { let D = nodes[i]; let o = D.p; le
 const USES = { rayWork: [0, 1, 2, 3, 4, 5, 7, 8], sunWork: [0, 1, 2, 3, 6], lampWork: [0, 1, 2, 3, 6, 8], paneWork: [0, 1, 2, 3, 6, 8], sumWork: [0, 3, 5, 6, 8], blurWork: [0, 3, 6, 8, 9] };
 
 export class Chip { // the device and its programs; kept from one edit to the next
-  static async open() {
+  static async open(found) { // found(name): there is a chip; its programs still have to be translated, which can take long the first time, above all on Windows
     const a = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }); if (!a || a.isFallbackAdapter || a.info?.isFallbackAdapter) return null;
-    const m = Math.min(a.limits.maxStorageBufferBindingSize, a.limits.maxBufferSize); if (m < 4e8) return null; const c = new Chip(), d = c.d = await a.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: m, maxBufferSize: m } }), module = d.createShaderModule({ code: CODE });
+    const m = Math.min(a.limits.maxStorageBufferBindingSize, a.limits.maxBufferSize); const I = a.info || {}, name = [I.description || I.device, I.vendor, I.architecture].filter(Boolean).join(', ') || 'unnamed'; if (m < 4e8) throw new Error(`the graphics chip (${name}) allows too little memory at once`); found?.(name); const c = new Chip(), d = c.d = await a.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: m, maxBufferSize: m } }), module = d.createShaderModule({ code: CODE });
     c.pipes = Object.fromEntries(await Promise.all(Object.keys(USES).map(async k => [k, await d.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: k } })]))); return c;
   }
 }
@@ -202,7 +202,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     else if (fresh) { fresh = false; await send(s, id, { final: true }); } else if (!await ready(s)) break;
   } catch (e) { if (s === S) throw e; } } } catch (e) { postMessage({ t: 'fail', why: String(e?.message || e) }); S = null; } busy = false; };
   onmessage = async ({ data: m }) => {
-    if (m.t === 'open') { try { chip = await Chip.open(); chip?.d.lost.then(i => { S = null; postMessage({ t: 'fail', why: `graphics chip lost: ${i.message}` }); }); } catch (e) { chip = null; console.warn('light on the processor:', e.message); } return postMessage({ t: 'open', ok: !!chip }); }
+    if (m.t === 'open') { try { chip = await Chip.open(name => postMessage({ t: 'found', name })); chip?.d.lost.then(i => { S = null; postMessage({ t: 'fail', why: `graphics chip lost: ${i.message}` }); }); } catch (e) { chip = null; console.warn('light on the processor:', e.message); return postMessage({ t: 'open', ok: false, why: e.message }); } return postMessage({ t: 'open', ok: !!chip }); }
     if (m.t === 'stop') { S?.free(); S = null; return; } if (m.later) later = m.later;
     if (m.t === 'solve') { S?.free(); bake = m.bake; dir = m.dir; on = m.on; passes = m.passes; moves = []; sun = null; asked = []; fresh = false; try { S = new ChipSolver(m.data, chip, passes); } catch (e) { return postMessage({ t: 'fail', why: e.message }); } }
     if (m.t === 'move') { bake = m.bake; on = m.on; moves.push(m.moves); }

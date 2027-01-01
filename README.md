@@ -8,7 +8,7 @@ You add your files in a page in your browser. Claude reads them, writes the hous
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 24, Claude Code, and a browser with WebGL. It has been used on a Mac only; converting HEIC photos needs one.
+You need [Node.js](https://nodejs.org) 24, Claude Code, and a browser with WebGL. It has been used on a Mac only; converting HEIC photos needs one. For videos, install [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg`).
 
 ```sh
 git clone https://github.com/caeleel/house-modeler.git
@@ -22,7 +22,7 @@ Claude Code asks whether to trust the folder and use its `house` tools; say yes.
 ## Make a house
 
 1. On the first page, type a name and press Create.
-2. Drop in PDFs, photos or 3D files. Pin notes on them for anything a drawing does not say.
+2. Drop in PDFs, photos, videos or 3D files. Pin notes on them for anything a drawing does not say.
 3. In Claude Code, ask it to build the house from your files.
 4. Walk around and ask for changes. Whatever you have selected or are looking at is what "this" means.
 

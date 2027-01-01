@@ -33,6 +33,12 @@ export const PATTERNS = {
     for (int l = 0; l < 2; l++) { ivec2 n = ivec2(l == 0 ? 58 : 13); int s = 120 + l * 8; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { ivec2 q = ivec2(floor(p * vec2(n))) + ivec2(i, j), k = (q + n) % n; if (rnd(k, s) > (l == 0 ? .2 : .3)) continue; vec2 d = p * vec2(n) - vec2(q) - .2 - .6 * vec2(rnd(k, s + 1), rnd(k, s + 2)) + wob * (l == 0 ? .1 : .06); float r = l == 0 ? .04 + .14 * pow(rnd(k, s + 3), 3.) : .03 + .05 * rnd(k, s + 3); hole = max(hole, 1. - smoothstep(r * .6, r * 1.1, length(d * vec2(1., 1. + .5 * rnd(k, s + 4))))); } }
     float crack = 0.; for (int l = 0; l < 2; l++) { vec2 e = l == 0 ? p : p.yx; float at = .31 + .34 * float(l) + .16 * (fbm(vec2(.5, e.y), ivec2(1, 3), 140 + l, 2) - .5) + .035 * (fbm(vec2(.5, e.y), ivec2(1, 19), 144 + l, 5) - .5), on = smoothstep(.5, .72, vn(vec2(.5, e.y), ivec2(1, 4), 150 + l)); crack = max(crack, on * (1. - smoothstep(.0002 + .0003 * on, .0009 + .0004 * on, abs(e.x - at)))); }
     c = vec3(.72, .71, .69) * (1. + .34 * (cl - .5) + .2 * (md - .5) + .34 * (sand - .5) + .16 * (grit - .5)); c = mix(c, sc * (.94 + .3 * (sand - .5)), st * .85); c *= (1. - .55 * hole) * (1. - .45 * crack); h = .55 + .2 * (sand - .5) + .14 * (md - .5) + .14 * st - .5 * hole - .22 * crack;` },
+  // concrete cast against rough boards: their raised grain pressed into it as wandering loops, with small air holes. Needs `boards`. The pale scuffs are not in the tile but laid over the whole wall while drawing (SCUFF), so that they run on across the joints: a board all pale between two dark ones made the boards far too plain to see (user)
+  boardform: { size: [4, 8], px: [2048, 2048], bump: .9, code: `
+    float w = fbm(p, ivec2(15, 6), 601, 2), j = fbm(p, ivec2(130, 44), 602, 3), rag = fbm(p, ivec2(300, 150), 612, 3), f = 15. * w + p.x * 62. + 1.5 * j + .4 * (rag - .5), s = fract(f), aa = clamp(fwidth(f), .03, .4);
+    float band = smoothstep(.42 - aa, .42 + aa, s) * (1. - smoothstep(1. - 2. * aa, 1., s)) * (.55 + .45 * s) * (.35 + .65 * smoothstep(.3, .6, vn(p, ivec2(18, 7), 607))), fib = fbm(p, ivec2(520, 26), 603, 2), ru = fbm(p, ivec2(170, 60), 605, 3), sand = fbm(p, ivec2(900, 1000), 606, 1), hole = 0.;
+    { ivec2 n = ivec2(110, 220), k = ivec2(floor(p * vec2(n))) % n; if (rnd(k, 608) < .05) { float r = .06 + .2 * pow(rnd(k, 611), 3.); hole = 1. - smoothstep(r * .6, r * 1.1, length(fract(p * vec2(n)) - .3 - .4 * vec2(rnd(k, 609), rnd(k, 610)))); } }
+    c = vec3(.62) * (1. + .2 * (fib - .5) + .18 * (sand - .5) + .36 * (ru - .5) + .22 * (rag - .5)) * (1. - .3 * band) * (1. - .45 * hole); h = .6 - .4 * band + .12 * (fib - .5) + .1 * (sand - .5) - .35 * hole;` },
   // sand finish stucco, floated by hand
   stucco: { size: [4, 4], px: [2048, 2048], bump: 1, code: `
     float cl = fbm(p, ivec2(4, 5), 71, 4), fl = fbm(p, ivec2(22, 26), 72, 3), gr = fbm(p, ivec2(330, 330), 73, 2), big = smoothstep(.62, .85, vn(p, ivec2(190, 190), 74)); h = .4 + .5 * (gr - .5) + .22 * big + .25 * (fl - .5);
@@ -150,9 +156,9 @@ export function draw(R, name) { // → { rt, map, avg, size, bump }
   const px = new Float32Array(4); R.readRenderTargetPixels(dot1, 0, 0, 1, 1, px); R.setRenderTarget(old); R.setClearAlpha(alpha); dot1.dispose(); quad.geometry.dispose(); return { rt, map: rt.texture, avg: [...px.slice(0, 3)].map(v => Math.max(.02, v)), size: P.size, bump: P.bump };
 }
 // put a pattern on a standard material. boards: { w, l, gap, vary, stack } in feet; without l they run the full length, with stack the ends line up, as for paving
-export const surface = (tex, m) => { const b = m.boards; return { key: `surface${b ? 'B' : ''}${b?.stack ? 'S' : ''}${/turf|soil/.test(m.pattern) ? 'T' : ''}${/concrete|stucco|aggregate|rawclay/.test(m.pattern) ? 'M' : ''}${m.pattern === 'aggregate' ? 'G' : ''}`,
+export const surface = (tex, m) => { const b = m.boards; return { key: `surface${b ? 'B' : ''}${b?.stack ? 'S' : ''}${/turf|soil/.test(m.pattern) ? 'T' : ''}${/concrete|stucco|aggregate|rawclay|boardform/.test(m.pattern) ? 'M' : ''}${m.pattern === 'aggregate' ? 'G' : ''}${m.pattern === 'boardform' ? 'F' : ''}${m.pattern === 'turf' ? 'L' : ''}`,
   uniforms: { sAvg: { value: new THREE.Vector3(...tex.avg) }, sSize: { value: new THREE.Vector2(...tex.size) }, sBump: { value: tex.bump * (m.relief ?? 1) }, sBoard: { value: new THREE.Vector4(b?.w || 1, b?.l || 0, b?.gap ?? .008, b?.vary ?? .3) }, sShift: { value: b?.shift || 0 }, sGloss: { value: m.gloss ?? .8 } },
-  head: `${b ? '#define BOARDS\n' : ''}${b?.stack ? '#define STACK\n' : ''}${/concrete|stucco|aggregate|rawclay/.test(m.pattern) ? '#define CLOUDS\n' : ''}${m.pattern === 'aggregate' ? '#define SHEEN\n' : ''}${/turf|soil/.test(m.pattern) ? '#define TURF\n' : ''}uniform vec3 sAvg; uniform vec2 sSize; uniform float sBump, sShift, sGloss; uniform vec4 sBoard; vec2 sSlope; float sShine = 0.;
+  head: `${b ? '#define BOARDS\n' : ''}${b?.stack ? '#define STACK\n' : ''}${/concrete|stucco|aggregate|rawclay|boardform/.test(m.pattern) ? '#define CLOUDS\n' : ''}${m.pattern === 'aggregate' ? '#define SHEEN\n' : ''}${m.pattern === 'boardform' ? '#define SCUFF\n' : ''}${/turf|soil/.test(m.pattern) ? '#define TURF\n' : ''}${m.pattern === 'turf' ? '#define LAWN\n' : ''}uniform vec3 sAvg; uniform vec2 sSize; uniform float sBump, sShift, sGloss; uniform vec4 sBoard; vec2 sSlope; float sShine = 0.;
 vec3 sHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 float sNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(sHash(i).x, sHash(i + vec2(1., 0.)).x, f.x), mix(sHash(i + vec2(0., 1.)).x, sHash(i + 1.).x, f.x), f.y); }
 vec4 sTile(vec2 p, vec2 a, vec2 b, out vec2 s) { vec2 e = max(vec2(length(vec2(a.x, b.x)), length(vec2(a.y, b.y))), .7 * sSize / 2048.); vec4 t = textureGrad(map, p / sSize, a / sSize, b / sSize); s = vec2(textureGrad(map, (p + vec2(e.x, 0.)) / sSize, a / sSize, b / sSize).a, textureGrad(map, (p + vec2(0., e.y)) / sSize, a / sSize, b / sSize).a) - t.a; s *= .0035 / max(e, .0035); return t; }
@@ -173,8 +179,18 @@ vec4 sTile(vec2 p, vec2 a, vec2 b, out vec2 s) { vec2 e = max(vec2(length(vec2(a
   tone *= .94 + .07 * sNoise(vMapUv * .31) + .05 * sNoise(vMapUv * .9 + 9.);
 #endif
   vec4 t = sTile(p, a, b, sSlope); vec3 k = t.rgb / sAvg;
+#ifdef SCUFF
+  { vec2 e = vMapUv + vec2(.05 * sNoise(vMapUv * vec2(3., 2.2) + vec2(0., 40.)), 0.); float big = .6 * sNoise(e * vec2(1.1, .33) + vec2(3., 0.)) + .4 * sNoise(e * vec2(2.7, .8) + vec2(9., 5.)), mid = sNoise(e * vec2(8., 1.25) + vec2(20., 7.)), dust = mix(sNoise(e * vec2(64., 22.) + vec2(0., 90.)), .5, smoothstep(.2, .8, length(vec2(a.x, b.x)) * 64.));
+    float q = smoothstep(.485, .59, .35 * big + .28 * mid + .19 * sNoise(e * vec2(25., 5.) + vec2(60., 2.)) + .18 * dust) * (.5 + .5 * smoothstep(.3, .62, t.a)); tone *= (.9 + .31 * q) * (1. + .12 * (big - .5) + .08 * (mid - .5)); gap = mix(gap, 1., .65); }
+#endif
 #ifdef TURF
   { vec2 s2; const mat2 r = mat2(.8, .6, -.6, .8); vec4 u = sTile(r * p + 5.3, r * a, r * b, s2); float m = smoothstep(.42, .58, sNoise(p * 1.7)); k = mix(k, u.rgb / sAvg, m); sSlope = mix(sSlope, s2 * r, m); tone = .8 + .24 * sNoise(p * .55) + .16 * sNoise(p * 3.1); }
+#endif
+#ifdef LAWN
+  // yellower and bluer greens in loose patches, a few feet down to a few inches across: one even green looked flat, and left the brush of the painted plants nothing to work with
+  // painted (foliage.js): tufts some 3" across, each of one green, with crisp ragged edges that the brush keeps. They lie on the ground, so they stay put when one moves; far away they melt into the patches
+  { vec2 o = p; float tuft = 0.; if (mark > 1.5) { const float S = 4.6; vec2 u = p * S + .5 * vec2(sNoise(p * 13.), sNoise(p * 13. + 31.)) + .25 * vec2(sNoise(p * 37.), sNoise(p * 37. + 11.)), c0 = floor(u), best = c0; float near = 9.; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { vec2 c = c0 + vec2(float(i), float(j)); vec3 h = sHash(c + 71.); vec2 d = u - c - h.xy; float l = dot(d, d) - .35 * h.z; if (l < near) { near = l; best = c + h.xy; tuft = h.z - .5; } } float far = smoothstep(.15, .6, max(length(a), length(b)) * S); o = mix(best / S, p, far); tuft *= 1. - far; }
+    float w1 = sNoise(o * .7 + 21.), w2 = sNoise(o * 2.3 + 3. * w1 + 40.), w3 = sNoise(o * 6.5 + 70.); k *= mix(vec3(.74, .87, .95), vec3(1.36, 1.14, .82), smoothstep(.28, .72, .45 * w1 + .33 * w2 + .22 * w3 + .07 * tuft)) * (1. + .24 * (w3 - .5) + .2 * tuft); }
 #endif
 #ifdef SHEEN
   // where the cement was pressed smooth against the form it is denser: darker, flatter and shinier, in patches that never repeat; and a second turned copy of the tile hides its repeat
