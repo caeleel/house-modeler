@@ -13,7 +13,7 @@ function here() {
 const add = (a, b, k = 1) => a.map((v, i) => v + b[i] * k), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function build(houseFn, { choices = {}, decisions = {}, placed = [], colors = {} } = {}) { // colors: the user's own color for a material, { name: '#rrggbb' }, from the picker; it wins over the code, and what is made `from` that material follows.  decisions: options the user has settled and put away ({ id: { chosen } }); they win over choices. placed: what they put in from the Library ([{ id, asset, at, z, turn }], z as in the house, not above a level)
-  const parts = new Map(), warnings = [], levels = [], walls = [], openings = [], rooms = [], roofs = [], skylights = [], slabs = [], views = [], stairs = [], objects = [], solids = [], casements = [], lamps = [], paddles = [], circuits = [], breakers = [], devices = [], fixtures = [], details = [], sheets = {}, recipes = [], sticks = [], bones = [], pipes = [], options = [], materials = structuredClone(MATERIALS), assets = { ...ASSETS };
+  const parts = new Map(), warnings = [], levels = [], walls = [], openings = [], rooms = [], roofs = [], skylights = [], slabs = [], views = [], stairs = [], ramps = [], objects = [], solids = [], casements = [], lamps = [], paddles = [], circuits = [], breakers = [], devices = [], fixtures = [], details = [], sheets = {}, recipes = [], sticks = [], bones = [], pipes = [], options = [], materials = structuredClone(MATERIALS), assets = { ...ASSETS };
   const site = { lat: 37.77, lon: -122.42, north: 0, ground: -.5, exterior: 'siding' }, ids = new Set();
   let level = null, frame = null, holder = null, optionTag = null, auto = 0, loose = false; const boxes = []; // loose: what is drawn now is staging
   const warn = (msg, src = here()) => warnings.push({ msg, src });
@@ -101,6 +101,8 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
     roofs.push({ ...base(id, 'roof', { layer: 'roof' }), thick: 1, top: 'roofing', under: 'paint', fascia: 'trim', ...o, L, over, edge, planes, zAt: hyp || ((x, y) => Math.min(...planes.map(p => p[0] + p[1] * x + p[2] * y))) });
   };
   kit.skylight = (id, o) => { claim(id, 'skylight'); need(o.in, `skylight ${id}: in (the roof's name)`); skylights.push({ ...base(id, 'skylight', { layer: 'roof' }), ...o, r: rect(need(o.rect, `skylight ${id}: rect`)) }); };
+  // ground outside that one walks on, flat or sloping one way; only underfoot, its looks are drawn by other pieces
+  kit.ground = (id, o) => { claim(id, 'ground'); const L = need_level(), r = need(o.rect, `ground ${id}: rect`), z = [].concat(need(o.z, `ground ${id}: z`)), y = o.along === 'y', [x0, y0, x1, y1] = [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]; ramps.push({ P: rect([x0, y0, x1, y1]), from: [x0, y0], u: y ? [0, 1] : [1, 0], L: y ? y1 - y0 : x1 - x0, z0: L.z + z[0], z1: L.z + z.at(-1), ground: true }); };
   kit.stair = (id, o) => { claim(id, 'stair'); const L = need_level(); stairs.push({ ...base(id, 'stair'), width: 3, mat: 'oak', ...o, z0: o.z0 ?? L.z, z1: o.z1 ?? L.z + L.height }); };
 
   // free-form pieces. Inside object() their coordinates are local to the object.
@@ -566,7 +568,6 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
   }
 
   // ---- stairs: one straight flight
-  const ramps = [];
   for (const s of stairs) {
     const L = dist(need(s.from, `stair ${s.id}: from`), need(s.to, `stair ${s.id}: to`)), u = [(s.to[0] - s.from[0]) / L, (s.to[1] - s.from[1]) / L], v = [-u[1], u[0]], n = s.risers || Math.round((s.z1 - s.z0) / .604), R = (s.z1 - s.z0) / n, T = L / Math.max(1, n - 1), fr = { o: s.from, u, v, z: 0 };
     if (R > .66) warn(`stair "${s.id}": risers are ${(R * 12).toFixed(1)} in, steep for a house (code maximum is about 7 3/4 in)`, s.src);
