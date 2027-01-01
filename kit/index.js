@@ -107,7 +107,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
   const world = p => frame ? [frame.o[0] + frame.u[0] * p[0] + frame.v[0] * p[1], frame.o[1] + frame.u[1] * p[0] + frame.v[1] * p[1], frame.z + (p[2] || 0)] : [p[0], p[1], (level?.z || 0) + (p[2] || 0)];
   const F = () => frame || { o: [0, 0], u: [1, 0], v: [0, 1], z: level?.z || 0 };
   const owner = (o, kind) => { if (holder) return holder; const h = base(o.id || `${kind}-${++auto}`, kind); if (o.id) claim(o.id, kind); objects.push(h); return h; };
-  const bump = (o, pts, z) => { if (o.solid === true || (o.solid !== false && z[1] - z[0] > .3)) solids.push({ P: pts.map(p => world([...p, 0]).slice(0, 2)), z0: world([0, 0, z[0]])[2], z1: world([0, 0, z[1]])[2], staged: staged() }); };
+  const bump = (o, pts, z) => { if (o.solid === true || (o.solid !== false && z[1] - z[0] > .3)) solids.push({ P: pts.map(p => world([...p, 0]).slice(0, 2)), z0: world([0, 0, z[0]])[2], z1: world([0, 0, z[1]])[2], staged: staged(), ...(holder && { on: `${holder.kind} ${holder.id}` }) }); };
   // staging: furniture, lamps and other loose things, which the viewer can leave out. Everything drawn in fn counts as that; `staging: true` on an object, asset or tree does the same for one thing
   kit.staging = fn => { const keep = loose; loose = true; try { fn(); } finally { loose = keep; } };
   // where a lamp gets its power: `at`, z = the middle of its plate on the ceiling or wall, `toward` = away from that. While staging is off, an electrical box shows there in place of a staged lamp

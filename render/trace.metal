@@ -42,6 +42,7 @@ static float3 pattern(constant Mat &m, texture2d<float> T, float2 uv, float fp, 
   if (fl & 64) { float w1 = sNoise(p * .7 + 21.), w2 = sNoise(p * 2.3 + 3. * w1 + 40.), w3 = sNoise(p * 6.5 + 70.); k *= mix(float3(.74, .87, .95), float3(1.36, 1.14, .82), smoothstep(.28, .72, .45 * w1 + .33 * w2 + .22 * w3)) * (1. + .24 * (w3 - .5)); } // patches of yellower and bluer green in a lawn
   if (fl & 16) { float2 s2; const float2x2 r(float2(.8, .6), float2(-.6, .8)); float4 u = sTile(T, r * p + 2.7, size, fp, s2); float q = smoothstep(.44, .56, sNoise(p * .83 + 31.)); k = mix(k, u.rgb / m.avg.rgb, q); slope = mix(slope, s2 * r, q);
     float2 w = p + .5 * float2(sNoise(p * 1.9 + 4.), sNoise(p * 1.9 + 17.)); float g = smoothstep(.42, .7, .62 * sNoise(w * .75 + 3.) + .28 * sNoise(w * 2.6) + .1 * sNoise(w * 11.)) * m.uv0.x; shine = g; k = mix(k, float3(dot(k, float3(.3333))), .31 * g); tone *= 1. - .16 * g + .1 * (sNoise(w * 1.3 + 50.) - .5); slope *= 1. - .75 * g; }
+  if (fl & 128) { float2 i = floor(p * 3.); float3 h = sHash(i + 311.), q = sHash(i + 97.); tone = 1. + (h.z - .5) * .36; k *= mix(float3(1.), mix(float3(1.05, .95, .88), float3(.98, 1.04, 1.06), q.x), .7); edge = .06 * (h.xy - .5) + .06 * (float2(sNoise(p * 9. + 50. * q.yz), sNoise(p * 9. + 50. * q.zy + 31.)) - .5) + (1. - smoothstep(.2, .7, 60. * fp)) * .045 * (float2(sNoise(p * float2(85., 48.) + 9.), sNoise(p * float2(70., 55.) + 77.)) - .5); } // glazed tiles: each its own tone, tilt and ripples
   slope = slope * m.avg.w * 2.2 + edge * .5; return k * tone * gap;
 }
 
