@@ -29,6 +29,24 @@ async function doit(d, { what, note, name, from, head }) {
   } fail(400, 'bad request');
 }
 
+// ---- a house from elsewhere: a public repo, by its link
+// what people paste: the clone link, the page of the repo or of one of its branches, also without https://, and the ssh form
+export function repoOf(link) {
+  let t = String(link || '').trim().replace(/^git@([\w.-]+):/, 'https://$1/').replace(/^ssh:\/\/git@/, 'https://'); if (!t || t.length > 400 || /[\s\\]/.test(t)) fail(400, 'Paste the link of a git repository.'); if (!/^[a-z][a-z+.-]*:/i.test(t)) t = `https://${t}`;
+  let u; try { u = new URL(t); } catch { fail(400, 'That is not a link.'); } if (u.protocol !== 'https:') fail(400, 'The link has to start with https://.'); if (u.username || u.password) fail(400, 'Leave names and passwords out of the link: only public repositories can be added.');
+  const [, where, rest = ''] = u.pathname.replace(/\/+$/, '').match(/^(.*?)(?:\/(?:-\/)?tree\/(.+))?$/), name = where.split('/').pop().replace(/\.git$/i, ''); if (!name || where.split('/').length < 3) fail(400, 'The link should name one repository, as in https://github.com/someone/their-house.');
+  return { url: `https://${u.host}${where.replace(/\.git$/i, '')}.git`, name, branch: decodeURIComponent(rest) };
+}
+export const sourceOf = async d => { if (!own(d)) return null; try { return repoOf(await quiet(d, ['remote', 'get-url', 'origin'])).url.toLowerCase(); } catch { return null; } };
+// into a new folder `to`. Only over https and without the user's stored sign-ins; links to files outside the folder are written as plain text
+export async function fetchRepo({ url, branch }, to) {
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/.test(k))), GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https', GIT_LFS_SKIP_SMUDGE: '1', LC_ALL: 'C' };
+  await new Promise((res, rej) => execFile('git', ['-c', 'credential.helper=', '-c', 'core.askPass=', 'clone', '-q', '--no-recurse-submodules', '-c', 'core.symlinks=false', '--', url, to], { env, timeout: 15 * 60000, maxBuffer: 1e7 }, (e, _, err) => !e ? res() : rej(Object.assign(new Error(e.killed ? 'That took too long.' : /could not read Username|Authentication failed|not found|terminal prompts disabled/i.test(err) ? 'There is no public repository at that link.' : /Could not resolve host|unable to access/i.test(err) ? 'Could not reach that site.' : `Git could not get it: ${(err || e.message).trim().split('\n').pop().slice(0, 200)}`), { code: 422 }))));
+  // the other branches too, or History would only show one
+  const here = branchOf(to), all = (await git(to, ['for-each-ref', 'refs/remotes/origin', '--format=%(refname:lstrip=3)'])).trim().split('\n').filter(b => b && b !== 'HEAD'); for (const b of all) if (b !== here) await git(to, ['branch', '-q', '--track', '--', b, `refs/remotes/origin/${b}`]);
+  if (branch) { if (!all.includes(branch)) fail(404, `That repository has no branch called "${branch}".`); if (branch !== here) await git(to, ['switch', '-q', branch]); }
+}
+
 // ---- an old version. A file in it, straight out of git
 export function show(d, at, file, r, head) {
   if (!own(d) || !HASH.test(at)) return Promise.resolve(false); return new Promise(res => { const p = spawn('git', ['-C', d, 'cat-file', 'blob', `${at}:${file}`], { stdio: ['ignore', 'pipe', 'ignore'] }); let on = false; p.on('error', () => on ? r.destroy() : res(false)); p.stdout.once('data', c => { on = true; r.writeHead(200, head); r.write(c); p.stdout.pipe(r); res(true); }); p.on('close', code => { if (!on && !code) { on = true; r.writeHead(200, head); r.end(); res(true); } else if (!on) res(false); }); r.on('close', () => p.kill()); });
