@@ -36,6 +36,15 @@ All is laid out anew when the spare room is used up, more than half of the house
 A kept light (`app/keep.js`) shows while the solver rests where it was; it catches up later from there.
 A door that only opens or closes is quick on the chip (1 to 2 s): the grids stay, those on its pieces move along (`shiftLight` in `app/scene.js`, `shift` and `redo` in `app/light-gpu.js`), and only rays and lamplight that cross the boxes where it was or is are worked out again.
 That gives the same light as doing it all, not an approximation, so keep it exact: compare with a full calculation after a change there.
+While a door, drawer or panel moves, its pieces take along how the light in the air around them changes (`app/swing.js`, vertex attribute `gain`): from six sides, at four corners of the leaf, along its way, and the exact light fades in once it stands still (user: a door lit from the wrong side is jarring).
+Faces that were shut in borrow a lit place meanwhile (`lift`); before the fade they get what they show in their own place (`keepShown`), so nothing jumps.
+Rolled shades and levers do not do this.
+The room changes along with the door (user: it came far too late): in quiet moments the solver works out the light with each door within 16 ft the other way round (those one looks at first), lamps that go with the door included, and only the difference is kept (`app/ahead.js`, `foresee` in `app/light-gpu.js`).
+It does so in a copy of the first 4 passes, against the same 4 as things are, so their grain drops out; afterwards the solver must be exactly as before.
+It gives up at once when anything else is wanted.
+The door's own faces go to their known light at the same pace, and what `app/swing.js` adds is nothing at both ends, so door and room arrive together (user: the door lagged).
+Another time of day or an edit makes what is known useless, another door only less exact.
+A new time of day is quick because what each ray meets stays the same; a door changes that.
 Glass doors keep being aimed at where they stood when the grids were laid out; if one stood open then, moving it lays everything out anew.
 Small pieces (under 5") and thick cloth are given to the light with far fewer triangles (`plain` in `app/light-core.js`); what one sees keeps every detail.
 Larger curved pieces and thin carved ones are left whole: simplified, they got ragged patches of light.

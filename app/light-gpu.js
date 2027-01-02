@@ -18,6 +18,7 @@ import {
   pull,
 } from './light-core.js';
 import { gather, sameNode, uncovered } from './light-patch.js';
+import { halves } from './light-air.js';
 const v2 = a => `vec2f(${a.map(v => v.toFixed(6)).join()})`,
   v3 = a => `vec3f(${a.map(v => v.toFixed(6)).join()})`;
 const CODE = `
@@ -180,6 +181,9 @@ export class Chip {
   }
 }
 const G = globalThis;
+const FEW = 4, // passes that tell how a door will change the light
+  SEEN = 61, // steps of a half float, 1024 to a stop: smaller differences are left out
+  HALT = { message: 'something else is wanted' };
 const NOWHERE_NEAR = [1e7, 1e7, 1e7, 1e7, 1e7, 1e7];
 export class ChipSolver extends Solver {
   constructor(D, chip, passes) {
@@ -207,7 +211,7 @@ export class ChipSolver extends Solver {
       2: load(tris),
       3: mk(n * 64, st),
       4: load(pf),
-      5: mk(n * RAYS * 4 * passes, U.STORAGE),
+      5: mk(n * RAYS * 4 * passes, U.STORAGE | U.COPY_SRC),
       6: mk(n * 12, U.STORAGE | U.COPY_SRC),
       7: mk(n * 4, U.STORAGE | U.COPY_SRC),
       8: mk((n + SKY[0] * SKY[1] + 1) * 12, st),
@@ -361,7 +365,94 @@ export class ChipSolver extends Solver {
   }
   free() {
     this.gone = true;
-    for (const b of [...Object.values(this.buf), this.back]) b.destroy();
+    for (const b of [...Object.values(this.buf), this.back, this.side]) b?.destroy();
+    this.side = null;
+  }
+  // The first passes once more, in a copy, to try something out (`foresee`); off again
+  branch(k) {
+    const d = this.chip.d,
+      size = this.D.n * RAYS * 4 * k;
+    this.side ||= d.createBuffer({
+      size,
+      usage: G.GPUBufferUsage.STORAGE | G.GPUBufferUsage.COPY_DST,
+    });
+    const c = d.createCommandEncoder();
+    c.copyBufferToBuffer(this.buf[5], 0, this.side, 0, size);
+    d.queue.submit([c.finish()]);
+    this.main = this.buf[5];
+    this.buf[5] = this.side;
+    this.bind();
+  }
+  rejoin() {
+    if (!this.main) return;
+    this.buf[5] = this.main;
+    this.main = null;
+    this.bind();
+  }
+  // How the light would be with a door the other way round, and back to how things are. Both are summed up from the same few passes: what grain they have is the same in both and drops out of the difference, which is all that is kept. moves, back: as for `shift`. Gives up when `halt` says that something else is wanted
+  async foresee({ moves, back, was = this.on, on }, L) {
+    const { D } = this,
+      n = D.n,
+      held = { ...this },
+      copies = ['E', 'S', 'Q', 'force'].map(k => [k, this[k].slice()]),
+      spots = [D.P.slice(), D.spot.slice()];
+    let moved = false,
+      B = null;
+    this.passes = this.passes.slice(0, FEW);
+    this.dirt = [];
+    try {
+      if (!this.plain) {
+        this.on = was;
+        await this.solve(L);
+        this.plain = await this.picture();
+        this.E.set(copies[0][1]);
+      }
+      held.plain = this.plain;
+      held.lit = this.lit;
+      held.glowed = this.glowed;
+      this.branch(FEW);
+      moved = true;
+      this.shift(moves);
+      while (this.todo.length) await this.redo(this.todo.shift());
+      this.on = on;
+      await this.solve(L);
+      B = await this.picture();
+    } catch (e) {
+      if (e !== HALT) throw e;
+    } finally {
+      const { gone, buf, aim, paneRoom, fix, sets, side, rate } = this;
+      if (gone) this.main?.destroy();
+      else {
+        this.rejoin();
+        if (moved) this.shift(back);
+        Object.assign(this, held, { buf, aim, paneRoom, fix, sets: this.sets, side, rate });
+        this.main = null;
+        for (const [k, v] of copies) this[k].set(v);
+        D.P.set(spots[0]);
+        D.spot.set(spots[1]);
+        this.sendNodes(true);
+      }
+    }
+    if (!B || this.gone) return null;
+    const A = this.plain,
+      H = halves(),
+      seen = [];
+    for (let i = 0; i < n; i++) {
+      const o = D.px[i] * 4;
+      if (D.px[i] === NOWHERE) continue;
+      let other = false;
+      for (let k = 0; k < 3; k++)
+        if (Math.abs(A[o + k] - B[o + k]) > SEEN && Math.max(H[A[o + k]], H[B[o + k]]) > 1e-3)
+          other = true;
+      if (other) seen.push(D.px[i]);
+    }
+    const idx = Uint32Array.from(seen),
+      pick = I => {
+        const t = new Uint16Array(idx.length * 3);
+        idx.forEach((p, i) => t.set(I.subarray(p * 4, p * 4 + 3), i * 3));
+        return t;
+      };
+    return { idx, a: pick(A), b: pick(B) };
   }
   scene() {
     // both trees of boxes one after the other, with their triangles in the order of the boxes
@@ -839,13 +930,18 @@ export class ChipSolver extends Solver {
   }
   // a step for all nodes, in portions of some 10 thousandths of a second, so that the page, which draws with the same chip, stays smooth. Never under 8192 nodes: the time measured holds the wait for the page's own picture, and at night, with its spotlights, that made the portions ever smaller and the light take half a minute
   // Each portion waits for its turn between the page's pictures, some 40 ms, so few portions matter more than little work: when rays are traced, nodes count by what they cost (`work`). After an edit most have only a few rays to redo
-  work({ pass, far }) {
+  work(kind, { pass, far }) {
     const u = new Uint32Array(this.nodeData),
       W = new Float32Array(this.D.n),
-      few = pass && far ? 0.2 : 1; // the first pass looks at whole nodes again
+      few = {
+        rayWork: pass && far ? 0.2 : 1,
+        lampWork: far ? 0.2 : 1,
+        paneWork: 0.5,
+        sunWork: 0.2,
+      }[kind]; // the first pass looks at whole nodes again
     for (let i = 0; i < W.length; i++) {
       const ok = u[i * 16 + 7];
-      W[i] = !ok ? 0.01 : ok & 4 ? 1 : few;
+      W[i] = !ok ? 0.01 : far && ok & 4 ? 1 : few;
     }
     return W;
   }
@@ -871,9 +967,10 @@ export class ChipSolver extends Solver {
       o.close || 0,
     ]);
     [o.a, o.b, o.c, o.d].forEach((v, k) => v && f.set(v, 12 + k * 4));
-    const W = kind === 'rayWork' ? this.work(o) : null;
+    const W = /ray|lamp|pane|sun/.test(kind) ? this.work(kind, o) : null;
     for (let from = 0; from < n;) {
       if (this.gone) throw new Error('stopped');
+      if (this.halt?.()) throw HALT;
       const size = Math.max(8192, Math.min(n, (this.rate[kind] || 200) * 10) & ~63);
       let many = Math.min(n - from, 65535 * 64, size),
         cost = many;
@@ -994,6 +1091,7 @@ if (
     sun = null,
     fresh = false,
     asked = [],
+    ahead = [],
     busy = false,
     moves = [],
     spent = null, // milliseconds an edit takes, for the `<viewer>` note: taking it in (alter), tracing (rays), adding up (sum); nodes that started anew
@@ -1036,7 +1134,13 @@ if (
         while (moves.length) {
           const m = moves.shift();
           if (!m.patch) {
+            const t = performance.now();
             S.shift(m);
+            spent = {
+              alter: performance.now() - t,
+              rays: 0,
+              fresh: S.force.reduce((n, v) => n + v, 0),
+            };
             continue;
           }
           try {
@@ -1094,7 +1198,27 @@ if (
             fresh = false;
             await send(s, id, { final: true, spent });
             spent = null;
+          } else if (ahead.length) {
+            const j = ahead.shift();
+            s.halt = () => moves.length || sun !== null || asked.length || rest || s !== S;
+            const r = await s.foresee({ ...j, was: on }, daylight(dir));
+            s.halt = null;
+            if (r && id === bake)
+              postMessage({
+                t: 'ahead',
+                bake: id,
+                door: j.door,
+                goal: j.goal,
+                sun: j.sun,
+                key: j.key,
+                ...r,
+              });
+            if (!ahead.length) {
+              s.side?.destroy();
+              s.side = null;
+            }
           } else if (await s.refine()) {
+            s.plain = null;
             if (!s.aimed.some((a, p) => p && a !== s.aim)) fresh = true;
           } else if (!(await ready(s))) break;
         } catch (e) {
@@ -1127,6 +1251,12 @@ if (
       S = null;
       return;
     }
+    if (m.t === 'ahead') {
+      ahead = m.list;
+      return work();
+    }
+    ahead = [];
+    if (S) S.plain = null;
     if (m.t === 'rest') {
       rest = true;
       return;

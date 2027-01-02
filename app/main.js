@@ -200,6 +200,7 @@ function push() {
     s.light = {
       chip: !!q.chip,
       ...q.how,
+      ahead: S.ahead.told(),
       wait: q.asked ? (performance.now() - q.asked) / 1000 : 0,
     };
   }

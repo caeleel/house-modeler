@@ -1020,7 +1020,12 @@ function contextText() {
   const se = s.light?.settled;
   if (se)
     L.push(
-      `After the last edit the light settled in ${(se.all / 1000).toFixed(1)} s: laying out ${Math.round(se.lay)} ms, handing it to the solver ${Math.round(se.alter)} ms, tracing ${Math.round(se.rays)} ms (${se.fresh} new nodes), adding up ${Math.round(se.sum)} ms.`,
+      `After the last edit or door the light settled in ${(se.all / 1000).toFixed(1)} s: laying out ${Math.round(se.lay)} ms, handing it to the solver ${Math.round(se.alter)} ms, tracing ${Math.round(se.rays)} ms (${se.fresh} new nodes), adding up ${Math.round(se.sum)} ms.`,
+    );
+  const ah = s.light?.ahead;
+  if (ah?.all)
+    L.push(
+      `What a door will do to the light is known for ${ah.known} of ${ah.all} doors.${ah.last ? ` Last moved: ${ah.last.door}, ${ah.last.known ? 'known beforehand' : 'NOT known beforehand'}.` : ''}`,
     );
   const li = s.light,
     took = Math.max(li?.sun || 0, li?.wait || 0);

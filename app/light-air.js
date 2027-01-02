@@ -74,6 +74,23 @@ export class Air {
     }
     return z;
   }
+  // the nodes in the box around these points
+  within(pos) {
+    const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9],
+      { P } = this.now,
+      out = [];
+    for (let i = 0; i < pos.length; i++) {
+      b[i % 3] = Math.min(b[i % 3], pos[i] - 0.03);
+      b[(i % 3) + 3] = Math.max(b[(i % 3) + 3], pos[i] + 0.03);
+    }
+    const c = b.map(cellOf);
+    for (let x = c[0]; x <= c[3]; x++)
+      for (let y = c[1]; y <= c[4]; y++)
+        for (let z = c[2]; z <= c[5]; z++)
+          for (const i of this.cells.get(keyOf(x, y, z)) || [])
+            if ([0, 1, 2].every(k => P[i * 3 + k] > b[k] && P[i * 3 + k] < b[k + 3])) out.push(i);
+    return out;
+  }
   // the light at p for a surface facing n, or null where there is nothing around to judge by. skip: nodes that do not count
   at(p, n, skip) {
     const { P, N, px, img } = this.now,

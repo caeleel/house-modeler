@@ -61,6 +61,10 @@ export class Light {
           return end(m.ok);
         }
         if (m.t === 'fail') return this.fail(m.why);
+        if (m.t === 'ahead') {
+          if (m.bake === this.live && !this.waiting) this.onAhead?.(m);
+          return;
+        }
         if (m.t === 'again') {
           if (m.bake === this.live && this.last) this.redo(this.last);
           return;
@@ -174,6 +178,8 @@ export class Light {
       this.next
     )
       return false;
+    this.began = performance.now();
+    this.laid = 0;
     const id = (this.live = ++this.want),
       was = this.done;
     this.whole = false;
@@ -183,6 +189,10 @@ export class Light {
     if (this.book) this.book.moved(moves);
     this.chip.postMessage({ t: 'move', bake: id, moves, on, later: this.evening?.() });
     /* on: a lamp may go with its door, as in a fridge */ return true;
+  }
+  // doors whose other state is worth knowing (ahead.js)
+  ahead(list) {
+    this.chip.postMessage({ t: 'ahead', list });
   }
   get waiting() {
     return this.want !== this.live;
