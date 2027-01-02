@@ -6,7 +6,7 @@ paths:
 
 # Building the model: the kit
 
-## Kit (`kit/index.js`; stock materials in `kit/materials.js`)
+## Kit (`kit/index.js` and its steps; stock materials in `kit/materials.js`)
 
 - `house({ title, lat, lon, north, ground, exterior })`: `north` = degrees clockwise from the top of the plan to true north; `ground` = z of the soil; `exterior` = default outside wall material; `spacer` = a material: shows the metal strip between the sheets of double glass around every outside window, glass door and `casement` with `outside` (for loose panes: `spacer({ points })`, the corners of the glass one sees).
 - `level(id, { z, ceiling, height })`: what follows belongs to it.
