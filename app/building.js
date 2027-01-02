@@ -30,7 +30,7 @@ import { paint } from './paint.js';
 import { hooks } from './selected.js';
 import { wiring, xray } from './circuits.js';
 import { mover, busy, placing } from './library.js';
-import { shownModel, contact } from './looks.js';
+import { shownModel, contact, lastPencil } from './looks.js';
 import { sun, FOV } from './lens.js';
 
 // While the user is moving something, the house is not built again: its pieces already stand where they were put, and the file has the new place. Only when they select something else, leave the view or need a true picture (`letGo`) is it built, once for all those moves (user).
@@ -222,6 +222,7 @@ export function rebuild() {
         S.foliageOn = !!store.get('painted');
         $('paintbtn').setAttribute('aria-checked', S.foliageOn);
         contact(store.get('contact') ?? true);
+        if (S.house !== h) lastPencil();
         S.setModel(shownModel(), h);
         S.soft.how.edit = { load: T[1] - T[0], build: T[2] - T[1], scene: performance.now() - t0 };
         S.timed = true;

@@ -175,7 +175,7 @@ export function bundle(B) {
       lamps: [...S.switched],
       levels: Object.fromEntries(S.levels),
       staging: H.staging(),
-      pencil: !!S.pencilOn,
+      pencil: S.pencilOn,
       foliage: !!S.foliageOn,
       contact: !!S.contactOn,
       roof: !!S.roof,

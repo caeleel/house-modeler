@@ -143,6 +143,7 @@ export const COMMANDS = {
         })(),
         text: `Photo quality, from ${f2(v.eye)} toward ${f2(v.target)}.${notes()}`,
       };
+    const drawn = a.colored ? 'colored' : (a.pencil ?? a.colored);
     const r = await S.shot({
       ...v,
       fov: a.fov,
@@ -150,7 +151,7 @@ export const COMMANDS = {
       roof: a.roof,
       ...(a.foliage !== undefined && { foliage: a.foliage }),
       ...(a.xray !== undefined && { xray: a.xray }),
-      ...(a.pencil !== undefined && { pencil: a.pencil, ...(a.pencil && { xray: false }) }),
+      ...(drawn !== undefined && { pencil: drawn, ...(drawn && { xray: false }) }),
     });
     return {
       image: r.url,

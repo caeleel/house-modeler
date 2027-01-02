@@ -498,7 +498,7 @@
               class="icon"
               aria-expanded="false"
               aria-controls="looks"
-              title="View options: furniture, painted plants, pencil drawing"
+              title="View options: furniture, painted plants, render mode"
               aria-label="View options"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -547,23 +547,10 @@
                   role="switch"
                   aria-checked="false"
                 ></button></label
-              ><label title="The view as a pencil drawing"
-                ><svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    d="M4 11.5L12 5l8 6.5M6 10v9.5h12V10M9 19.5l9-9M13 19.5l5-5M6 18l8-8"
-                  /></svg
-                ><span>Pencil drawing</span
-                ><button
-                  type="button"
-                  id="pencilbtn"
-                  class="switch"
-                  role="switch"
-                  aria-checked="false"
-                ></button></label
               ><label title="What the page is working on, in the corner of the view"
                 ><svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M3.5 5h17v14h-17zM7 9.5l3 2.5-3 2.5M12 15h5" /></svg
-                ><span>Background work</span
+                ><span>Debug log</span
                 ><button
                   type="button"
                   id="logbtn"
@@ -572,6 +559,60 @@
                   aria-checked="false"
                 ></button
               ></label>
+              <div id="render" role="group" aria-labelledby="rendername">
+                <span id="rendername">Render mode</span>
+                <button
+                  type="button"
+                  data-render="normal"
+                  title="Normal"
+                  aria-label="Normal"
+                  aria-pressed="true"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 11.5L12 5l8 6.5M6 10v9.5h12V10M10 19.5v-5.5h4v5.5" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  data-render="pencil"
+                  title="Pencil"
+                  aria-label="Pencil"
+                  aria-pressed="false"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 11.5L12 5l8 6.5M6 10v9.5h12V10M9 19.5l9-9M13 19.5l5-5M6 18l8-8" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  data-render="colored"
+                  title="Colored pencil"
+                  aria-label="Colored pencil"
+                  aria-pressed="false"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <defs>
+                      <linearGradient
+                        id="crayons"
+                        gradientUnits="userSpaceOnUse"
+                        x1="4"
+                        y1="6"
+                        x2="20"
+                        y2="19"
+                      >
+                        <stop offset="0" stop-color="#e0553d" />
+                        <stop offset=".35" stop-color="#e3a02b" />
+                        <stop offset=".65" stop-color="#2f9e63" />
+                        <stop offset="1" stop-color="#3b6fd4" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      style="stroke: url(#crayons)"
+                      d="M4 11.5L12 5l8 6.5M6 10v9.5h12V10M9 19.5l9-9M13 19.5l5-5M6 18l8-8"
+                    />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
         </div>

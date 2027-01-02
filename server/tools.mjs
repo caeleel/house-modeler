@@ -99,6 +99,12 @@ export default (s, up) => {
         .describe(
           'true draws it as a pencil drawing, false as the normal view (default: whichever the user has on)',
         ),
+      colored: z
+        .boolean()
+        .optional()
+        .describe(
+          'true draws it as a pencil drawing washed with its colors, false as the normal view (default: whichever the user has on)',
+        ),
     },
     a => cmd('render_from', a),
   );

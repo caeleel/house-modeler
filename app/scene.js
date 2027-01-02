@@ -26,6 +26,9 @@ export class Scene {
   /** @type {{ since: number, img?: Uint16Array | null } | null} the first light of this house is not there yet; seconds so far, and what there is of it */
   unlit;
   veil = 1; // how much of the pencil drawing lies over the finished picture, 1 = nothing else shows
+  wash = 0; // how much color is in that drawing (colored pencil)
+  /** @type {boolean | 'colored'} */
+  pencilOn = false;
   slow = false;
   rise = 1; // strength of the spotlights while the first light of a house comes up
   /** @type {import('./foliage.js').Foliage} */

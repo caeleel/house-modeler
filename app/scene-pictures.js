@@ -36,7 +36,7 @@ export const pictures = /** @satisfies {ThisType<import('./scene.js').Scene>} */
       else {
         this.dome.position.copy(cam.position);
         this.expose((this.expo ||= this.meter(cam)));
-        this.paint(cam, +!!this.pencilOn);
+        this.paint(cam, +!!this.pencilOn, this.washOf(this.pencilOn));
       }
       return this.canvas.toDataURL('image/jpeg', 0.95);
     } finally {
@@ -128,7 +128,7 @@ export const pictures = /** @satisfies {ThisType<import('./scene.js').Scene>} */
       this.dome.position.copy(cam.position);
     }
     this.expose(this.meter(cam));
-    this.paint(cam, +!!pencil);
+    this.paint(cam, +!!pencil, this.washOf(pencil));
     const url = this.canvas.toDataURL('image/jpeg', 0.88),
       c = this.pick(0, 0, cam);
     this.lines.visible = !this.clean;

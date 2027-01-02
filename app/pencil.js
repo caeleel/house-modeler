@@ -2,9 +2,18 @@
 // Outlines: over a flat surface 1 / distance changes evenly from pixel to pixel, so where it bends is a corner and where it jumps an edge. Shade: soft graphite, darker where the picture is, with a little hatching in the darkest places that lies on the surfaces (it stays put as one walks).
 // Plants (marked in the picture's alpha, `mark` in plants.js) are loose soft clumps with a faint outline and a few leaves drawn here and there: a line around each leaf made them dark and busy (user, who also wants a clean drawing with only a little hatching).
 // A house is also shown like this while its first light is being worked out, and then fades into the lit view (user; `veiling` in scene-looks.js).
-// It is turned on in View options; there is no key for it (user). It is not kept after a reload, and guests of a bundle see it when the host turns it on.
+// Colored pencil (user, who liked how that fade looks halfway) is the same drawing with the colors of its picture washed in, `wash` of them. The picture is there anyway, so the house is not drawn again for it; without contact shadows and floor reflections, as in the pencil view (fine with the user).
+// Rougher, scribbled outlines were tried here and taken out (user): worked out pixel by pixel they come as loose bits and far too many lines. Strokes as by hand need the edges of the model, one stroke for each.
+// It is turned on in View options; there is no key for it (user). The last choice is kept for each house (`choose` in looks.js), and guests of a bundle see it when the host turns it on.
 import * as THREE from 'three';
 import { mark } from './plants.js';
+import { white } from './shading.js';
+export const WASH = 0.5;
+// These three are for colored pencil alone: plain pencil keeps its thin, calm lines (user). `bold` in the program = how much of them, so that one view changes over into the other
+const TREMBLE = '3.',
+  SHAKE = '1.6';
+const WEIGHT = '.75'; // heavier lines (user): how dark they are beside their thin core, where the line is about twice as wide. 0 = the core alone
+const VIVID = '1.35'; // how much stronger the colors are than in the picture, as paper and lead take some of them away (user)
 // First pass. x: 1 / distance, with gaps under some 3 pixels wide closed: a joint between two doors is narrower than a pixel, so its depth is hit on one pixel and missed on the next, which gave dashed lines. y: how deep such a gap is here, z: how much darker than on both sides
 export const TONE =
   'float tone(vec3 c) { c = max(c, 0.) * expo; return sqrt(1. - exp(-2.2 * dot(c, vec3(.2126, .7152, .0722)))); }';
@@ -25,7 +34,7 @@ void main() {
   gl_FragColor = vec4(mix(w, side, gap), gap, max(dim, 0.), 1.);
 }`;
 export const FRAG = `
-uniform highp sampler2D shade, depth, closed; uniform vec2 size, cells, lens; /* size of the drawing and of the picture under it */ uniform float near, far, expo, px, amount; uniform vec3 eye; uniform mat3 turn; varying vec2 at;
+uniform highp sampler2D shade, depth, closed; uniform vec2 size, cells, lens; /* size of the drawing and of the picture under it */ uniform float near, far, expo, px, amount, wash, bold, brush; uniform vec3 eye, white; uniform mat3 turn; varying vec2 at;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y); }
 float inv(vec2 u) { return texture2D(closed, u).r; } // 1 / distance
@@ -83,24 +92,33 @@ void main() {
   float s = max(.4 * smoothstep(.45, .8, dark) * strokes(q, qx, qy, .72, 6. * px, 1.), .4 * smoothstep(.68, .95, dark) * strokes(q, qx, qy, 1.12, 6. * px, 7.)) * (1. - plant);
   // the hand is never quite steady, and goes over most lines twice
   vec2 h = vec2(noise(f / 38.), noise(f / 38. + 40.)) - .5, h2 = vec2(noise(f / 55. + 80.), noise(f / 55. + 120.)) - .5; float press = .6 + .4 * noise(f / 60. + 9.);
-  vec2 u1 = at + h * 1.6 * px * p; vec2 e1 = edges(u1, .9 * px); float leaf = leaves(u1), line = max(e1.x, e1.y) * (1. - leaf), full = 0.; if (line > .05) for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + .6; full += .25 * step(.3, outline(u1 + vec2(cos(a), sin(a)) * 6. * px * p, .9 * px)); }
+  // and it trembles: quick and small (user; slow wide waves looked wrong). SHAKE = how far, in pixels of the screen, TREMBLE = from one wobble to the next
+  vec2 shake = (vec2(noise(f / ${TREMBLE} + 160.), noise(f / ${TREMBLE} + 200.)) - .5) * ${SHAKE}, shake2 = (vec2(noise(f / ${TREMBLE} + 240.), noise(f / ${TREMBLE} + 280.)) - .5) * ${SHAKE};
+  vec2 u1 = at + (h * 1.6 + shake * bold) * px * p; vec2 e1 = edges(u1, .9 * px); if (bold > 0.) e1 = max(e1, bold * ${WEIGHT} * edges(u1, 1.6 * px)); float leaf = leaves(u1), line = max(e1.x, e1.y) * (1. - leaf), full = 0.; if (line > .05) for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + .6; full += .25 * step(.3, outline(u1 + vec2(cos(a), sin(a)) * 6. * px * p, .9 * px)); }
   line *= 1. - .65 * smoothstep(.5, 1., full); line = max(line, .8 * (1. - leaf) * joint(u1)) * press; // small carving all in lines gets lighter ones
   float calm = 1. - .75 * smoothstep(.5, .8, cover); line *= calm; // what shows through gaps between leaves
-  line = max(line, .3 * calm * outline(at + h2 * 4. * px * p, .75 * px) * smoothstep(.45, .7, noise(f / 90. + 30.)));
+  line = max(line, .3 * calm * outline(at + (h2 * 4. + shake2 * bold) * px * p, .75 * px) * smoothstep(.45, .7, noise(f / 90. + 30.)));
   float rim = abs(cover - .45) / max(fwidth(cover), .004) / px; line = max(line, .38 * press * (1. - smoothstep(.5, 1.6, rim)) * smoothstep(.3, .6, noise(f / 45. + 60.))); // the loose outline of a clump of leaves
   // lampshades and cloth: the same crisp lines, only lighter (user; a smudged edge on bedding looked blurred)
   vec2 r1 = 2. * px * p; vec2 shine = max(glow(u1), max(max(glow(u1 + vec2(r1.x, 0.)), glow(u1 - vec2(r1.x, 0.))), max(glow(u1 + vec2(0., r1.y)), glow(u1 - vec2(0., r1.y))))); line *= 1. - mix(.62 * shine.x, .5 + .4 * smoothstep(.4, .9, full), shine.y); // cloth not as light as a lamp, or pillows lose their edge; tight pleats are left to the shade
   // here and there a few real leaves are drawn, so that a soft clump still looks like foliage (user). The spots stay with the tree
   if (leaf > .05) { vec3 o = spot(m, w); vec2 b = vec2(o.x + .7 * o.z, o.y) * exp2(floor(log2(w * 26.))); float tuft = smoothstep(.6, .74, noise(b + 11.)) * smoothstep(.25, .5, noise(b * 3.1)); line = max(line, .6 * press * tuft * leaf * max(e1.x, .5 * e1.y)); }
-  float grain = .55 * noise(f / 1.1) + .3 * noise(f / 2.3 + 7.) + .15 * noise(f / 6. + 3.);
-  vec2 lay = mat2(.75, .66, -.66, .75) * f; float side = noise(lay / vec2(2.6, 46.)) * .6 + noise(lay / vec2(7., 90.) + 5.) * .4; // the broad side of the lead leaves a faint direction in the shade
+  // paper and lead: the same spot of the screen gets another piece of them with each brush
+  vec2 b = f + brush * vec2(137.3, 271.9); float grain = .55 * noise(b / 1.1) + .3 * noise(b / 2.3 + 7.) + .15 * noise(b / 6. + 3.);
+  vec2 lay = mat2(.75, .66, -.66, .75) * b; float side = noise(lay / vec2(2.6, 46.)) * .6 + noise(lay / vec2(7., 90.) + 5.) * .4; // the broad side of the lead leaves a faint direction in the shade
   float soft = mix(dark * (.2 + .42 * dark), mass * .62, plant) * (.72 + .56 * side) * (.72 + .56 * (1. - grain));
   line *= smoothstep(-.12, .5, line + .4 + .25 * shine.y - grain); float lead = 1. - (1. - soft) * (1. - s * smoothstep(-.1, .5, s + .45 - grain)); lead = max(max(line, lead), shine.y * (1. - (1. - line) * (1. - lead))); lead = clamp(lead, 0., 1.);
-  vec3 paper = vec3(.968, .957, .93) * (.975 + .04 * grain); gl_FragColor = vec4(mix(paper, vec3(.16, .16, .18), lead * .92), amount);
+  vec3 paper = vec3(.968, .957, .93) * (.975 + .04 * grain); vec3 sheet = mix(paper, vec3(.16, .16, .18), lead * .92);
+  #ifdef TONE_MAPPING
+  if (wash > 0.) { vec3 c = linearToOutputTexel(vec4(toneMapping(max(textureLod(shade, at, 0.).rgb, 0.) * white), 1.)).rgb; c = clamp(mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, ${VIVID}), 0., 1.); sheet = mix(sheet, c, wash); } // the color as the normal view shows it, a little stronger
+  #endif
+  gl_FragColor = vec4(sheet, amount);
 }`;
 
 const VERT = 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 export class Pencil {
+  was = new THREE.Matrix4(); // where the eye was at the last frame in colored pencil
+  frames = 0;
   constructor() {
     const v = x => ({ value: x });
     this.u = {
@@ -115,12 +133,17 @@ export class Pencil {
       expo: v(1),
       px: v(1),
       amount: v(1),
+      wash: v(0),
+      bold: v(0),
+      brush: v(0),
+      white,
       eye: v(new THREE.Vector3()),
       turn: v(new THREE.Matrix3()),
     };
     const { shade, depth, cells, lens, near, far, expo } = this.u;
     this.close = this.pass({ shade, depth, cells, lens, near, far, expo }, CLOSE);
     this.pen = this.pass(this.u, FRAG);
+    this.pen.toneMapped = true; // only makes the function there for the color
     this.pen.transparent = true;
     this.pen.blending = THREE.NormalBlending;
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.pen);
@@ -207,11 +230,25 @@ export class Pencil {
     this.over(R, this.close, this.flat);
     u.closed.value = this.flat.texture;
   }
-  // amount: 1 = only the drawing, less = over the picture that is already there
-  draw(R, scene, cam, lines, leaves, amount = 1) {
+  // The grain of paper and lead stays put on the screen, which shows as soon as the house moves under it. In colored pencil it is therefore one of five, another every second frame while one moves (user). Standing still it rests, and nothing is drawn for it
+  turnBrush(cam, wash) {
+    const b = this.u.brush;
+    if (!wash) {
+      b.value = 0;
+      return;
+    }
+    if (this.was.equals(cam.matrixWorld)) return;
+    this.was.copy(cam.matrixWorld);
+    if (++this.frames % 2 === 0) b.value = (b.value + 1 + Math.floor(Math.random() * 4)) % 5;
+  }
+  // amount: 1 = only the drawing, less = over the picture that is already there; wash: how much of the colors is in it
+  draw(R, scene, cam, lines, leaves, amount = 1, wash = 0) {
     const clear = R.autoClear;
     this.take(R, scene, cam, lines, leaves);
     this.u.amount.value = amount;
+    this.u.wash.value = wash;
+    this.u.bold.value = wash / WASH;
+    this.turnBrush(cam, wash);
     R.autoClear = amount >= 1;
     try {
       this.over(R, this.pen, null);

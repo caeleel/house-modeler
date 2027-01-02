@@ -1,6 +1,6 @@
 // The 3D view: pencil, painted plants, contact shadows, X-ray, mirrors in metal, and what is hidden
 import { Xray } from './xray.js';
-import { Pencil } from './pencil.js';
+import { Pencil, WASH } from './pencil.js';
 import { Foliage } from './foliage.js';
 import { Contact } from './contact.js';
 import { Gleam } from './gleam.js';
@@ -10,7 +10,7 @@ import { fill } from './shading.js';
 
 export const looks = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
   // the finished picture, or a pencil drawing of it (pencil.js), or the drawing over the picture while one fades into the other (pencil between 0 and 1)
-  paint(cam, pencil = this.veil) {
+  paint(cam, pencil = this.veil, wash = this.wash) {
     if (pencil < 1) this.paintLit(cam);
     if (pencil > 0)
       (this.pencil ||= new Pencil()).draw(
@@ -20,6 +20,7 @@ export const looks = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
         this.lines,
         [...this.mats.values()].filter(o => o.alphaToCoverage),
         pencil,
+        wash,
       );
   },
   paintLit(cam) {
@@ -107,13 +108,17 @@ export const looks = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
       this.raise(Math.min(1, this.rise + dt / 1.2));
       this.dirty = true;
     }
-    const to = this.pencilOn ? 1 : 0;
-    if (this.veil === to) {
+    const to = this.pencilOn ? 1 : 0,
+      wash = !to ? this.wash : this.washOf(this.pencilOn);
+    if (!this.veil) this.wash = wash;
+    if (this.veil === to && this.wash === wash) {
       if (!this.fade && this.rise === 1) this.slow = false;
       return;
     }
     const by = dt / (this.slow ? 1.2 : 0.4);
-    this.veil = Math.abs(to - this.veil) <= by ? to : this.veil + Math.sign(to - this.veil) * by;
+    const toward = (v, to, by) => (Math.abs(to - v) <= by ? to : v + Math.sign(to - v) * by);
+    this.veil = toward(this.veil, to, by);
+    this.wash = toward(this.wash, wash, by * WASH);
     if (this.veil === 0) this.pencil?.dispose();
     this.dirty = true;
   },
@@ -123,8 +128,10 @@ export const looks = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
     this.slow = true;
     if (img) this.showLight(img, true);
   },
+  washOf: kind => (kind === 'colored' ? WASH : 0),
+  // on: false, true, or 'colored' = with its colors
   setPencil(on) {
-    this.pencilOn = !!on;
+    this.pencilOn = on;
     this.dirty = true;
   },
   // the X-ray view (xray.js) in place of the normal one

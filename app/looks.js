@@ -1,4 +1,4 @@
-// How the view is drawn: staging, lifelike light, pencil, painted plants, contact shadows, the log
+// How the view is drawn: staging, lifelike light, pencil, colored pencil, painted plants, contact shadows, the log
 import { model, staging, $, house, S, store, P, in3d, box, log, put } from './state.js';
 import { bare } from './staging.js';
 import { report } from './report.js';
@@ -54,16 +54,29 @@ export const photo = () => {
   letGo();
 };
 $('photobtn').onclick = photo;
+// on: false, true, or 'colored': one or the other
 export function pencil(on) {
-  if ((on && !in3d()) || !S || on === !!S.pencilOn) return;
+  if ((on && !in3d()) || !S || on === S.pencilOn) return;
   if (on) {
     if (S.xrayOn) xray(false);
     if (P.on) P.set(false);
   }
-  S.setPencil(on);
-  $('pencilbtn').setAttribute('aria-checked', on);
+  drawn(on);
 }
-$('pencilbtn').onclick = () => pencil(!S.pencilOn);
+// one choice of three at the foot of the menu, rather than a switch for each (user)
+const MODES = { normal: false, pencil: true, colored: 'colored' },
+  modes = /** @type {HTMLElement[]} */ ([...$('render').querySelectorAll('button')]);
+function drawn(on) {
+  S.setPencil(on);
+  for (const b of modes) b.setAttribute('aria-pressed', String(MODES[b.dataset.render] === on));
+}
+// What the user last chose is kept in the browser for each house (user) and comes back when the house is opened. Only their own clicks count: X-ray and lifelike light merely push it aside
+const choose = on => {
+  pencil(on);
+  if (S?.pencilOn === on) store.set('pencil', on);
+};
+export const lastPencil = () => drawn(store.get('pencil') || false);
+for (const b of modes) b.onclick = () => choose(MODES[b.dataset.render]);
 export function foliage(on) {
   if (!S) return;
   if (on !== !!S.foliageOn) S.setFoliage(on);

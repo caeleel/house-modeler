@@ -31,7 +31,7 @@ How each part works stands in the comments of its file.
 - The heavy steps (`sunTo`, `lampTo`, `paneTo`, `gatherTo`, `blurTo`) exist twice, in JavaScript in `app/light-core.js` and in WGSL in `app/light-gpu.js`: compare their answers.
 - Exposure and colors of live view and photos: `meter` in `app/scene-sky.js` and `render/photo.swift`, `agx` in `render/trace.metal`.
   The user likes the live view's look and wants photos to differ only in the light, with no extra contrast or color.
-- New background work gets a line in the Background work list (`tell` in `app/light-gpu.js`).
+- New background work gets a line in the Debug log of View options (`tell` in `app/light-gpu.js`).
 
 ## Building houses so that they light well
 
