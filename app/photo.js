@@ -1,7 +1,7 @@
 // Photo quality: packs what the 3D view is showing (shapes, materials, open doors, sun) for the renderer in render/, and asks it for pictures.
 import * as THREE from 'three';
 import { daylight } from './light-core.js';
-import { PATTERNS } from './textures.js';
+import { PATTERNS, slot } from './textures.js';
 const KIND = { solid: 0, glass: 1, frost: 2, leaf: 3, bark: 4, milk: 5 };
 export function pack(S, shown = m => m.visible, on = S.lampsOn()) {
   const M = S.model,
@@ -118,7 +118,7 @@ export function pack(S, shown = m => m.visible, on = S.lampsOn()) {
         ],
         16,
       );
-      a[20] = m.gloss ?? 0.8;
+      a[20] = slot(m);
     }
     if (m.lamp) a[7] = -1;
     a.set(

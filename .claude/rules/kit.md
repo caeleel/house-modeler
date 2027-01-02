@@ -107,8 +107,10 @@ paths:
   oak', with 'oak edge' for its solid edges; `match: true` on a material lets the grain run on from one piece to the next), `slate`, `turf`, `soil`,
   `rust`, `glaze` (large pots), `tileglaze` (glossy 4" wall tiles in straight rows, joints included, each tile of its own tone; the live view gives it
   an invented room to reflect, `sGlint` in `app/textures.js`, lifelike light the real one; counted from house zero, so let edges fall on thirds of a
-  foot), `tenmokutileglaze` (the same tiles nearly black, rust at the edges; about '#402914'), `spotglaze`, `poolglaze`, `swirlglaze` (small pottery,
-  as on the library's `ceramic-pull`), `firedglaze`, `brushglaze`, `dropglaze` (whole cups and bowls, one tile around each: use them through
+  foot), `tenmokutileglaze` (the same tiles nearly black, rust at the edges; about '#402914'), `bluetileglaze` (the same in an even, dark cobalt with
+  pale joints; about '#2e449c'; `vary` on any of these tiles, 0 to 1 = how much they differ from one another), `oribetileglaze` (the same in Oribe
+  green, dark where it pools, paler at the edges; about '#4a604c'), `burgundytileglaze` (the same in an even wine red; about '#7a2f3c'),
+  `spotglaze`, `poolglaze`, `swirlglaze` (small pottery, as on the library's `ceramic-pull`), `firedglaze`, `brushglaze`, `dropglaze` (whole cups and bowls, one tile around each: use them through
   `kit/assets/tableware.js`), `coral` (porous raw clay, as on `coral-pull`; both assets are a sample board of the set unless given a `glaze` or a
   `kind`), `burl` (swirling veneer with small eyes), `darkoak` (solid oak stained dark, with arches and open black pores), `powder` (matte powder coat
   on metal, fine grains; with `matte: true`, and `pick: true` for the color picker), `velvet` (brushed pile, dark where it faces the eye and light

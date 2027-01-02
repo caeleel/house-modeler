@@ -236,6 +236,39 @@ export const PATTERNS = {
     float thin = (1. - smoothstep(.0065, .012 + .016 * cl, d)), warm = smoothstep(.5, .8, cl + .15 * (fine - .5)); vec3 rust = vec3(.89, .34, .15); // red, green and blue are each scaled up by themselves, since so dark a color would fall into steps
     c = vec3(.08, .054, .08) * (1. + .5 * (cl - .5) + .2 * (fine - .5)); c = mix(c, rust, .1 * warm + .1 * fleck); c = mix(c, rust * (.8 + .4 * fine), thin * .85); c = mix(vec3(.89, .86, .86), c, body); h = .25 + .6 * smoothstep(.003, .016, d);`,
   },
+  // the same tiles in an even cobalt blue glaze (user: dark, little variation): a touch deeper where it pools, paler on the edges; each channel scaled by itself, so that the joints stay pale beside so deep a blue; its own, since the joints of the amber one would turn bright blue
+  bluetileglaze: {
+    size: [8 / 3, 8 / 3],
+    px: [2048, 2048],
+    bump: 2.4,
+    code: `
+    vec2 t = p * 8., i = floor(t), f = (t - i) / 3.; float wob = .0012 * (fbm(p, ivec2(60, 60), 651, 2) - .5), d = min(min(f.x, 1. / 3. - f.x), min(f.y, 1. / 3. - f.y)) + wob; vec2 m = min(f, 1. / 3. - f); float r = .007; if (m.x < .0052 + r && m.y < .0052 + r) d = min(d, .0052 + r - length(.0052 + r - m)); // rounded corners
+    float body = smoothstep(.0045, .006, d), rim = 1. - smoothstep(.0065, .0115, d), cl = fbm(p, ivec2(20, 20), 652, 4), fine = fbm(p, ivec2(150, 150), 653, 2), pool = (1. - smoothstep(.012, .07 + .05 * (cl - .5), d)), fleck = 0.;
+    for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { ivec2 n = ivec2(150), q = ivec2(floor(p * 150.)) + ivec2(a, b), k = (q + n) % n; if (rnd(k, 655) > .34) continue; vec2 e = p * 150. - vec2(q) - .2 - .6 * vec2(rnd(k, 656), rnd(k, 657)); e.y *= .7 + .6 * rnd(k, 658); float R = .14 + .3 * rnd(k, 659), l = length(e); fleck = max(fleck, (smoothstep(R * 1.15, R * .8, l) - .45 * smoothstep(R * .7, R * .2, l)) * (.3 + .7 * rnd(k, 660))); }
+    c = vec3(.035, .11, .6) * (1. + .2 * (cl - .5) + .06 * (fine - .5)); c *= mix(vec3(1.), vec3(.8, .82, .88), pool * .7); c *= 1. + vec3(.5, .35, .15) * fleck * .12; c *= mix(vec3(1.), vec3(1.7, 1.45, 1.2), rim * .6); c = mix(vec3(.94, .9, .76), c, body); h = .25 + .6 * smoothstep(.003, .016, d);`,
+  },
+  // the same tiles in Oribe green, a copper glaze: deep bottle green that ran a little before it set, nearly black green where it pools, paler and yellower where it is thin
+  oribetileglaze: {
+    size: [8 / 3, 8 / 3],
+    px: [2048, 2048],
+    bump: 2.4,
+    code: `
+    vec2 t = p * 8., i = floor(t), f = (t - i) / 3.; float wob = .0012 * (fbm(p, ivec2(60, 60), 671, 2) - .5), d = min(min(f.x, 1. / 3. - f.x), min(f.y, 1. / 3. - f.y)) + wob; vec2 m = min(f, 1. / 3. - f); float r = .007; if (m.x < .0052 + r && m.y < .0052 + r) d = min(d, .0052 + r - length(.0052 + r - m)); // rounded corners
+    float body = smoothstep(.0045, .006, d), rim = 1. - smoothstep(.0065, .0115, d), cl = fbm(p, ivec2(20, 20), 672, 4), fine = fbm(p, ivec2(150, 150), 673, 2), pool = (1. - smoothstep(.012, .07 + .05 * (cl - .5), d)), fleck = 0.;
+    for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { ivec2 n = ivec2(150), q = ivec2(floor(p * 150.)) + ivec2(a, b), k = (q + n) % n; if (rnd(k, 675) > .34) continue; vec2 e = p * 150. - vec2(q) - .2 - .6 * vec2(rnd(k, 676), rnd(k, 677)); e.y *= .7 + .6 * rnd(k, 678); float R = .14 + .3 * rnd(k, 679), l = length(e); fleck = max(fleck, (smoothstep(R * 1.15, R * .8, l) - .45 * smoothstep(R * .7, R * .2, l)) * (.3 + .7 * rnd(k, 680))); }
+    float run = fbm(p, ivec2(44, 10), 685, 4), thick = smoothstep(.34, .68, .55 * cl + .45 * run); c = vec3(.038, .19, .088) * (1. + .2 * (fine - .5)); c *= mix(vec3(1.75, 1.32, 1.3), vec3(.5, .66, .78), thick); c *= mix(vec3(1.), vec3(.55, .7, .82), pool * .6); c *= 1. + vec3(.5, .3, .2) * fleck * .35; c *= mix(vec3(1.), vec3(4.6, 2.1, 2.2), rim * .7); c = mix(vec3(.66, .91, .92), c, body); h = .25 + .6 * smoothstep(.003, .016, d);`,
+  },
+  // the same tiles in an even burgundy, a wine red glaze: darker where it pools, redder on the edges
+  burgundytileglaze: {
+    size: [8 / 3, 8 / 3],
+    px: [2048, 2048],
+    bump: 2.4,
+    code: `
+    vec2 t = p * 8., i = floor(t), f = (t - i) / 3.; float wob = .0012 * (fbm(p, ivec2(60, 60), 691, 2) - .5), d = min(min(f.x, 1. / 3. - f.x), min(f.y, 1. / 3. - f.y)) + wob; vec2 m = min(f, 1. / 3. - f); float r = .007; if (m.x < .0052 + r && m.y < .0052 + r) d = min(d, .0052 + r - length(.0052 + r - m)); // rounded corners
+    float body = smoothstep(.0045, .006, d), rim = 1. - smoothstep(.0065, .0115, d), cl = fbm(p, ivec2(20, 20), 692, 4), fine = fbm(p, ivec2(150, 150), 693, 2), pool = (1. - smoothstep(.012, .07 + .05 * (cl - .5), d)), fleck = 0.;
+    for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { ivec2 n = ivec2(150), q = ivec2(floor(p * 150.)) + ivec2(a, b), k = (q + n) % n; if (rnd(k, 695) > .34) continue; vec2 e = p * 150. - vec2(q) - .2 - .6 * vec2(rnd(k, 696), rnd(k, 697)); e.y *= .7 + .6 * rnd(k, 698); float R = .14 + .3 * rnd(k, 699), l = length(e); fleck = max(fleck, (smoothstep(R * 1.15, R * .8, l) - .45 * smoothstep(R * .7, R * .2, l)) * (.3 + .7 * rnd(k, 700))); }
+    c = vec3(.35, .02, .055) * (1. + .24 * (cl - .5) + .06 * (fine - .5)); c *= mix(vec3(1.), vec3(.72, .8, .8), pool * .7); c *= 1. + vec3(.3, .3, .3) * fleck * .12; c *= mix(vec3(1.), vec3(1.5, 1.9, 1.6), rim * .6); c = mix(vec3(.95, .95, .92), c, body); h = .25 + .6 * smoothstep(.003, .016, d);`,
+  },
   // pottery glazes, small in scale. Dark blue cells with pale lines between them, as on a leopard's coat
   spotglaze: {
     size: [0.5, 0.5],
@@ -417,6 +450,8 @@ export function draw(R, name) {
   };
 }
 // put a pattern on a standard material. boards: { w, l, gap, vary, stack } in feet; without l they run the full length, with stack the ends line up, as for paving
+// one number per material for the drawing programs: how shiny the patches of rough concrete are, or, on glazed tiles, how much they differ from one another (`vary`: 1 = handmade, 0 = all alike). The renderer gets the same one (app/photo.js)
+export const slot = m => (/tileglaze/.test(m.pattern) ? (m.vary ?? 1) : (m.gloss ?? 0.8));
 export const surface = (tex, m) => {
   const b = m.boards;
   return {
@@ -427,7 +462,7 @@ export const surface = (tex, m) => {
       sBump: { value: tex.bump * (m.relief ?? 1) },
       sBoard: { value: new THREE.Vector4(b?.w || 1, b?.l || 0, b?.gap ?? 0.008, b?.vary ?? 0.3) },
       sShift: { value: b?.shift || 0 },
-      sGloss: { value: m.gloss ?? 0.8 },
+      sGloss: { value: slot(m) },
     },
     head: `${b ? '#define BOARDS\n' : ''}${b?.stack ? '#define STACK\n' : ''}${/concrete|stucco|aggregate|rawclay|boardform|plankform/.test(m.pattern) ? '#define CLOUDS\n' : ''}${m.pattern === 'aggregate' ? '#define SHEEN\n' : ''}${m.pattern === 'boardform' ? '#define SCUFF\n' : ''}${/turf|soil/.test(m.pattern) ? '#define TURF\n' : ''}${m.pattern === 'turf' ? '#define LAWN\n' : ''}${/tileglaze/.test(m.pattern) ? '#define GLAZED\n' : ''}${m.pattern === 'plankform' ? '#define PLANK\n' : ''}${m.pattern === 'velvet' ? '#define VELVET\n' : ''}uniform vec3 sAvg; uniform vec2 sSize; uniform float sBump, sShift, sGloss; uniform vec4 sBoard; vec2 sSlope; float sShine = 0.; vec3 sGlint = vec3(1.);
 vec3 sHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
@@ -475,7 +510,7 @@ vec4 sTile(vec2 p, vec2 a, vec2 b, out vec2 s) { vec2 e = max(vec2(length(vec2(a
     vec2 w = p + .5 * vec2(sNoise(p * 1.9 + 4.), sNoise(p * 1.9 + 17.)); float g = smoothstep(.42, .7, .62 * sNoise(w * .75 + 3.) + .28 * sNoise(w * 2.6) + .1 * sNoise(w * 11.)) * sGloss; sShine = g; k = mix(k, vec3(dot(k, vec3(.3333))), .31 * g); tone *= 1. - .16 * g + .1 * (sNoise(w * 1.3 + 50.) - .5); sSlope *= 1. - .75 * g; }
 #endif
 #ifdef GLAZED
-  { vec2 i = floor(p * 3.); vec3 h = sHash(i + 311.), q = sHash(i + 97.); float near = 1. - smoothstep(.12, .6, 3. * max(length(a), length(b))); tone = 1. + (h.z - .5) * .36 * (.35 + .65 * near); k *= mix(vec3(1.), mix(vec3(1.05, .95, .88), vec3(.98, 1.04, 1.06), q.x), .7); edge = near * (.06 * (h.xy - .5) + .06 * (vec2(sNoise(p * 9. + 50. * q.yz), sNoise(p * 9. + 50. * q.zy + 31.)) - .5)) + (1. - smoothstep(.2, .7, 60. * max(length(a), length(b)))) * .045 * (vec2(sNoise(p * vec2(85., 48.) + 9.), sNoise(p * vec2(70., 55.) + 77.)) - .5); }
+  { vec2 i = floor(p * 3.); vec3 h = sHash(i + 311.), q = sHash(i + 97.); float near = 1. - smoothstep(.12, .6, 3. * max(length(a), length(b))); tone = 1. + (h.z - .5) * .36 * sGloss * (.35 + .65 * near); k *= mix(vec3(1.), mix(vec3(1.05, .95, .88), vec3(.98, 1.04, 1.06), q.x), .7 * sGloss); edge = (.5 + .5 * sGloss) * near * (.06 * (h.xy - .5) + .06 * (vec2(sNoise(p * 9. + 50. * q.yz), sNoise(p * 9. + 50. * q.zy + 31.)) - .5)) + (1. - smoothstep(.2, .7, 60. * max(length(a), length(b)))) * .045 * (vec2(sNoise(p * vec2(85., 48.) + 9.), sNoise(p * vec2(70., 55.) + 77.)) - .5); }
 #endif
 #ifdef VELVET
   // where a hand went over it the pile lies another way: soft-edged patches that catch the light differently, and a few crushed lines
