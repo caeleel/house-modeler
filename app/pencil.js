@@ -1,9 +1,11 @@
 // The pencil view: the finished picture of a frame is drawn once more as if by hand, with graphite on paper. It needs only that picture and how far away each point is (its depth), so the house itself is not drawn a second time.
 // Outlines: over a flat surface 1 / distance changes evenly from pixel to pixel, so where it bends is a corner and where it jumps an edge. Shade: soft graphite, darker where the picture is, with a little hatching in the darkest places that lies on the surfaces (it stays put as one walks).
 // Plants (marked in the picture's alpha, `mark` in plants.js) are loose soft clumps with a faint outline and a few leaves drawn here and there: a line around each leaf made them dark and busy (user, who also wants a clean drawing with only a little hatching).
-import * as THREE from 'three'; import { mark } from './plants.js';
+import * as THREE from 'three';
+import { mark } from './plants.js';
 // First pass. x: 1 / distance, with gaps under some 3 pixels wide closed: a joint between two doors is narrower than a pixel, so its depth is hit on one pixel and missed on the next, which gave dashed lines. y: how deep such a gap is here, z: how much darker than on both sides
-export const TONE = 'float tone(vec3 c) { c = max(c, 0.) * expo; return sqrt(1. - exp(-2.2 * dot(c, vec3(.2126, .7152, .0722)))); }';
+export const TONE =
+  'float tone(vec3 c) { c = max(c, 0.) * expo; return sqrt(1. - exp(-2.2 * dot(c, vec3(.2126, .7152, .0722)))); }';
 export const CLOSE = `
 uniform highp sampler2D shade, depth; uniform vec2 cells, lens; uniform float near, far, expo; varying vec2 at;
 float inv(vec2 u) { return (far - texture2D(depth, u).r * (far - near)) / (near * far); }
@@ -94,20 +96,118 @@ void main() {
 const VERT = 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 export class Pencil {
   constructor() {
-    const v = x => ({ value: x }); this.u = { shade: v(null), depth: v(null), closed: v(null), size: v(new THREE.Vector2()), cells: v(new THREE.Vector2()), lens: v(new THREE.Vector2()), near: v(.1), far: v(2000), expo: v(1), px: v(1), eye: v(new THREE.Vector3()), turn: v(new THREE.Matrix3()) };
-    const { shade, depth, cells, lens, near, far, expo } = this.u, pass = (uniforms, fragmentShader) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending }); this.close = pass({ shade, depth, cells, lens, near, far, expo }, CLOSE); this.pen = pass(this.u, FRAG); this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.pen); this.sheet.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.sheet); this.cam = new THREE.Camera();
+    const v = x => ({ value: x });
+    this.u = {
+      shade: v(null),
+      depth: v(null),
+      closed: v(null),
+      size: v(new THREE.Vector2()),
+      cells: v(new THREE.Vector2()),
+      lens: v(new THREE.Vector2()),
+      near: v(0.1),
+      far: v(2000),
+      expo: v(1),
+      px: v(1),
+      eye: v(new THREE.Vector3()),
+      turn: v(new THREE.Matrix3()),
+    };
+    const { shade, depth, cells, lens, near, far, expo } = this.u,
+      pass = (uniforms, fragmentShader) =>
+        new THREE.ShaderMaterial({
+          uniforms,
+          vertexShader: VERT,
+          fragmentShader,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+          blending: THREE.NoBlending,
+        });
+    this.close = pass({ shade, depth, cells, lens, near, far, expo }, CLOSE);
+    this.pen = pass(this.u, FRAG);
+    this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.pen);
+    this.sheet.frustumCulled = false;
+    this.scene = new THREE.Scene();
+    this.scene.add(this.sheet);
+    this.cam = new THREE.Camera();
   }
   // the picture under the drawing: at most some 2.5 million pixels, which is plenty for tones and lines this wide
   target(R) {
-    const s = R.getDrawingBufferSize(this.u.size.value), k = Math.min(1, Math.sqrt(2.5e6 / (s.x * s.y))), w = Math.max(1, Math.round(s.x * k)), h = Math.max(1, Math.round(s.y * k)); if (this.rt?.width === w && this.rt.height === h) return this.rt;
-    this.dispose(); const d = new THREE.DepthTexture(w, h, THREE.FloatType); d.minFilter = d.magFilter = THREE.NearestFilter; this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthTexture: d, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.flat = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); return this.rt;
+    const s = R.getDrawingBufferSize(this.u.size.value),
+      k = Math.min(1, Math.sqrt(2.5e6 / (s.x * s.y))),
+      w = Math.max(1, Math.round(s.x * k)),
+      h = Math.max(1, Math.round(s.y * k));
+    if (this.rt?.width === w && this.rt.height === h) return this.rt;
+    this.dispose();
+    const d = new THREE.DepthTexture(w, h, THREE.FloatType);
+    d.minFilter = d.magFilter = THREE.NearestFilter;
+    this.rt = new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.HalfFloatType,
+      depthTexture: d,
+      samples: 4,
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+    });
+    this.flat = new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.FloatType,
+      depthBuffer: false,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+    });
+    return this.rt;
   }
   // leaves: the materials of leaves; lines: what lies over the house (the outline of the selection, the wiring), which stays as it is
   draw(R, scene, cam, lines, leaves) {
-    const rt = this.target(R), u = this.u, seen = lines.visible, clear = R.autoClear; lines.visible = false; mark.value = 1; for (const o of leaves) o.alphaToCoverage = false; /* or their mark in the alpha would punch holes in them */ try { R.setRenderTarget(rt); R.render(scene, cam); } finally { R.setRenderTarget(null); lines.visible = seen; mark.value = 0; for (const o of leaves) o.alphaToCoverage = true; }
-    u.shade.value = rt.texture; u.cells.value.set(rt.width, rt.height); u.depth.value = rt.depthTexture; u.near.value = cam.near; u.far.value = cam.far; u.expo.value = R.toneMappingExposure; u.px.value = Math.max(1, R.getPixelRatio()); const t = Math.tan(cam.fov * Math.PI / 360) / cam.zoom; u.lens.value.set(t * cam.aspect, t); cam.getWorldPosition(u.eye.value); u.turn.value.setFromMatrix4(cam.matrixWorld);
-    u.closed.value = null; this.sheet.material = this.close; try { R.setRenderTarget(this.flat); R.render(this.scene, this.cam); } finally { R.setRenderTarget(null); this.sheet.material = this.pen; }
-    u.closed.value = this.flat.texture; R.render(this.scene, this.cam); if (seen) { R.autoClear = false; try { R.render(lines, cam); } finally { R.autoClear = clear; } }
+    const rt = this.target(R),
+      u = this.u,
+      seen = lines.visible,
+      clear = R.autoClear;
+    lines.visible = false;
+    mark.value = 1;
+    for (const o of leaves) o.alphaToCoverage = false;
+    /* or their mark in the alpha would punch holes in them */ try {
+      R.setRenderTarget(rt);
+      R.render(scene, cam);
+    } finally {
+      R.setRenderTarget(null);
+      lines.visible = seen;
+      mark.value = 0;
+      for (const o of leaves) o.alphaToCoverage = true;
+    }
+    u.shade.value = rt.texture;
+    u.cells.value.set(rt.width, rt.height);
+    u.depth.value = rt.depthTexture;
+    u.near.value = cam.near;
+    u.far.value = cam.far;
+    u.expo.value = R.toneMappingExposure;
+    u.px.value = Math.max(1, R.getPixelRatio());
+    const t = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom;
+    u.lens.value.set(t * cam.aspect, t);
+    cam.getWorldPosition(u.eye.value);
+    u.turn.value.setFromMatrix4(cam.matrixWorld);
+    u.closed.value = null;
+    this.sheet.material = this.close;
+    try {
+      R.setRenderTarget(this.flat);
+      R.render(this.scene, this.cam);
+    } finally {
+      R.setRenderTarget(null);
+      this.sheet.material = this.pen;
+    }
+    u.closed.value = this.flat.texture;
+    R.render(this.scene, this.cam);
+    if (seen) {
+      R.autoClear = false;
+      try {
+        R.render(lines, cam);
+      } finally {
+        R.autoClear = clear;
+      }
+    }
   }
-  dispose() { this.rt?.depthTexture.dispose(); this.rt?.dispose(); this.flat?.dispose(); this.rt = this.flat = null; }
+  dispose() {
+    this.rt?.depthTexture.dispose();
+    this.rt?.dispose();
+    this.flat?.dispose();
+    this.rt = this.flat = null;
+  }
 }
