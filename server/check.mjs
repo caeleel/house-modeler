@@ -1,8 +1,9 @@
 // npm run check -- <house>: builds a house without a browser and prints its problems.
 import { fileURLToPath, pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs';
-import { build } from '../kit/index.js'; import { describe } from '../kit/framing.js';
+import { build } from '../kit/index.js'; import { TRADES } from '../app/estimate.js'; import { describe } from '../kit/framing.js';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-export async function checkHouse(id, choices) { const m = await import(`${pathToFileURL(path.join(root, 'houses', id, 'house.js'))}`); const read = (n, d) => { const f = path.join(root, 'houses', id, n); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : d; }; return build(m.default, { choices, decisions: read('decisions.json', {}), placed: read('placed.json', []), colors: read('colors.json', {}) }); }
+export async function checkHouse(id, choices) { const m = await import(`${pathToFileURL(path.join(root, 'houses', id, 'house.js'))}`); const read = (n, d) => { const f = path.join(root, 'houses', id, n); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : d; }; const o = build(m.default, { choices: choices || read('choices.json', {}), decisions: read('decisions.json', {}), placed: read('placed.json', []), colors: read('colors.json', {}) });
+  if (read('labor.json', []).length) for (const f of ['buy.json', 'labor.json']) { const l = read(f, []).filter(r => !r.dismissed && r.for !== 'My own' && !Object.hasOwn(TRADES, r.trade)); if (l.length) o.warnings.push({ msg: `${f}: no known "trade" for the estimate on ${l.map(r => r.id).join(', ')}` }); } return o; }
 export function report(id, m) {
   const f = v => v.toFixed(2), a = P => Math.abs(P.reduce((s, p, i) => { const q = P[(i + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
   return [`${id}: ${m.levels.length} levels, ${m.walls.length} walls, ${m.openings.length} openings, ${m.rooms.length} rooms, ${m.objects.length} objects`,

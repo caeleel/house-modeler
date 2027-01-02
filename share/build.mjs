@@ -4,7 +4,7 @@ import { build, transformSync } from 'esbuild'; import fs from 'fs'; import path
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), args = process.argv.slice(2), t = args.indexOf('--title'), title = t >= 0 ? args.splice(t, 2)[1] : 'House', id = args[0], from = id && path.join(root, 'houses', id), fail = m => { console.error(m); process.exit(1); };
 if (!id || !/^[a-z0-9-]+$/.test(id) || !fs.existsSync(path.join(from, 'house.js'))) fail('Which house? npm run bundle -- <house> [--title "Name shown on the page"]'); if (!title) fail('--title needs a name');
 const read = (n, d) => { const f = path.join(from, n); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : d; }, model = await checkHouse(id), out = path.join(root, 'bundles', id), pub = path.join(out, 'public');
-const info = { id: 'house', title, files: [], working: [], hasModel: true, sheets: {}, groups: {}, reminders: [], buy: [], decisions: Object.fromEntries(Object.entries(read('decisions.json', {})).map(([k, v]) => [k, { chosen: v.chosen }])), placed: read('placed.json', []), lights: read('lights.json', {}), colors: read('colors.json', {}) };
+const info = { id: 'house', title, files: [], working: [], hasModel: true, sheets: {}, groups: {}, reminders: [], buy: [], decisions: Object.fromEntries(Object.entries(read('decisions.json', {})).map(([k, v]) => [k, { chosen: v.chosen }])), choices: read('choices.json', {}), placed: read('placed.json', []), lights: read('lights.json', {}), colors: read('colors.json', {}) };
 fs.rmSync(pub, { recursive: true, force: true }); fs.mkdirSync(pub, { recursive: true });
 
 const quoted = String.raw`('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\`(?:[^\`\\]|\\.)*\`)`, only = { name: 'only this house', setup(b) {

@@ -46,9 +46,9 @@ export const KINDS = {
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], len = a => Math.hypot(a[0], a[1], a[2]), unit = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // the box to keep out of that holds p. `aim` = how far the plant is turned (radians), since the boxes are not turned with it
 const hits = (K, p) => { if (!K.avoid) return null; const s = Math.sin(K.aim || 0), k = Math.cos(K.aim || 0), x = p[0] * k - p[1] * s, y = p[0] * s + p[1] * k; return K.avoid.find(([a, b, c]) => x > a[0] && x < a[1] && y > b[0] && y < b[1] && p[2] > c[0] && p[2] < c[1]); };
-const cache = new Map();
+globalThis.grown?.clear(); const cache = globalThis.grown = new Map(); // every edit loads the kit anew and the browser never lets go of the old copies: without this each kept all its trees, some 40 MB, until the page ran out of memory
 export function grow(o) {
-  const key = JSON.stringify(o); if (!cache.has(key)) { if (cache.size > 80) cache.clear(); cache.set(key, make(o)); } return cache.get(key);
+  const key = JSON.stringify(o); let t = cache.get(key); if (t) cache.delete(key); else t = make(o); cache.set(key, t); if (cache.size > 240) cache.delete(cache.keys().next().value); return t; // the one not asked for the longest goes first. Emptied at 80, as it was, a house with more plants than that grew them all again at every move of a chair
 }
 function make(o) {
   const f = o.form || KINDS[o.kind].form; if (f === 'hedge') return hedge(o); if (f === 'leaves') return leafy(o); if (f === 'hands') return hands(o); if (f === 'carpet') return carpet(o); if (f === 'cactus') return cactus(o);
