@@ -487,9 +487,10 @@ function choose({ house, set }) {
 }
 
 // the user settled an option and put its picker away; taking the entry out of decisions.json brings the picker back
-function decide({ house, id, chosen, label, others }) {
+function decide({ house, id, chosen, label, others, back }) {
   const str = v => typeof v === 'string' && v.length > 0 && v.length <= 200,
     f = path.join(dirOf(house), 'decisions.json');
+  if (back) return reopen(house, id, f);
   if (
     ![id, chosen, label].every(str) ||
     id === '__proto__' ||
@@ -509,6 +510,17 @@ function decide({ house, id, chosen, label, others }) {
   };
   save(f, all);
   return all[id];
+}
+
+// the other way around: the picker is back and shows what was settled on
+function reopen(house, id, f) {
+  const all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+  if (typeof id !== 'string' || id === '__proto__' || !Object.hasOwn(all, id))
+    throw Object.assign(new Error('this choice is not settled'), { code: 400 });
+  const r = choose({ house, set: { [id]: all[id].chosen } });
+  delete all[id];
+  save(f, all);
+  return r;
 }
 
 // the user's own color for a material: colors.json, { "zinc": "#5b6166" }. No color = back to the one in the code
@@ -773,7 +785,7 @@ const PHOTOS = /^photobook\//,
     color: [b => `Color of ${b.mat}`, /^colors\.json$/],
     light: [b => `Light: ${String(b.id).replace(/^(object|asset) /, '')}`, /^lights\.json$/],
     choose: [() => 'Another choice', /^choices\.json$/],
-    decide: [b => `Settled: ${b.id}`, /^decisions\.json$/],
+    decide: [b => `${b.back ? 'Unsettled' : 'Settled'}: ${b.id}`, /^(decisions|choices)\.json$/],
     remind: [b => `Changed ${LISTS[b.list || 'reminders'] || 'a list'}`, /^(reminders|buy)\.json$/],
     estimate: [() => 'Changed the estimate', /^estimate\.json$/],
     sheet: [() => 'Scale or place of a sheet', /^sheets\.json$/],

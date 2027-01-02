@@ -46,7 +46,7 @@ Pick one origin per house, normally the outside bottom left corner of the main p
   It is the user's: change it only to show them something they asked for, and put it back after a temporary look.
   Settle on a picker settles it: the viewer writes what was showing to the house's `decisions.json` (`{ id: { chosen, label, others, date } }`), builds that one from then on and hides the picker.
   Keep the option in the code and record the decision in NOTES.md.
-  To bring a picker back, when the user asks or you add an alternative they should see, delete its entry.
+  The user can bring one back with Unsettle; to do so yourself, when they ask or you add an alternative they should see, delete its entry.
 
 Add `source: 'plan' | 'user' | 'photo' | 'assumed'` to walls, openings, levels and roofs whose sizes matter; list the assumed ones in NOTES.md.
 
@@ -65,7 +65,7 @@ Claude Code adds one by itself when you read or edit a file it is about, but not
 | Framing and pipes | `.claude/rules/framing.md` |
 | Reminders, Buy list, Estimate | `.claude/rules/lists.md` |
 | Staging, moving things, asset library | `.claude/rules/library.md` |
-| Photo quality, pencil view, painted plants | `.claude/rules/looks.md` |
+| Photo quality | `.claude/rules/looks.md` |
 | Light | `.claude/rules/light.md` |
 | The page: photobook, lenses, colors, messages, drawing, ruler | `.claude/rules/page.md` |
 | History, undo and versions | `.claude/rules/history.md` |
@@ -120,6 +120,8 @@ What keeps merging easy:
 
 - Pull often: merge `origin/main` into the branch before starting something big and before handing it in.
 - Run `npm run format` before committing (Prettier, `.prettierrc.json`): short lines are what keeps two people's changes apart. Leave its layout alone, and do not pack several statements into one line.
-- In this file and in `.claude/rules/`, one sentence per line, for the same reason. A new topic gets its own file there and a row in the table above.
+- In this file and in `.claude/rules/`, one sentence per line, for the same reason.
+  They only get what you would otherwise get wrong; how a feature works and why, the user's wishes about it included, goes in a comment in its code (user).
+  A new topic gets its own file there and a row in the table above.
 - New parts of the page go into a file of their own, not into `app/main.js`; take a piece out of it when you work on that piece anyway.
 - After a merge, run `npm run check` on `sample` and a real house and look at the page: two changes can merge cleanly and still not fit together.

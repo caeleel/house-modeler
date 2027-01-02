@@ -1,6 +1,7 @@
 // The pencil view: the finished picture of a frame is drawn once more as if by hand, with graphite on paper. It needs only that picture and how far away each point is (its depth), so the house itself is not drawn a second time.
 // Outlines: over a flat surface 1 / distance changes evenly from pixel to pixel, so where it bends is a corner and where it jumps an edge. Shade: soft graphite, darker where the picture is, with a little hatching in the darkest places that lies on the surfaces (it stays put as one walks).
 // Plants (marked in the picture's alpha, `mark` in plants.js) are loose soft clumps with a faint outline and a few leaves drawn here and there: a line around each leaf made them dark and busy (user, who also wants a clean drawing with only a little hatching).
+// It is turned on in View options; there is no key for it (user). It is not kept after a reload, and guests of a bundle see it when the host turns it on.
 import * as THREE from 'three';
 import { mark } from './plants.js';
 // First pass. x: 1 / distance, with gaps under some 3 pixels wide closed: a joint between two doors is narrower than a pixel, so its depth is hit on one pixel and missed on the next, which gave dashed lines. y: how deep such a gap is here, z: how much darker than on both sides

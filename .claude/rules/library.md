@@ -15,12 +15,6 @@ A lamp's asset says where its power comes from with `powerAt({ at, z, toward })`
 Give every new hanging or wall lamp one.
 
 **Moving things.** What is in `placed.json` is moved and turned in the view with the ruler's aim (`app/move.js`, `aim3` in `app/measure.js`) (user).
-Move: one click for the spot of the thing to hold it by, one for where that spot goes; both catch corners, middles, centers of flat faces and edges.
-It keeps its height, unless held by its foot; small or hanging things held just anywhere stand (or hang) where one points.
-Shift keeps the move in line with the house or the thing; Tab locks the direction it is going in, as in Rhino, until the next Tab (user).
-Apart from that, for moving by hand, a selected thing shows two arms and an arc between them (user): an arm drags it along the house's x or y without catching anything, the arc turns it in whole degrees, with Shift in quarter turns.
-Each move is saved at once, but the house is built and lit again only when the thing is let go of: when something else or nothing is selected, or the view, lifelike light, a photo or one of your tools needs it (`hold` and `letGo` in `app/main.js`) (user).
-Something removed disappears at once (user; `vanish` in `app/scene.js`); the house is built without it when the user pauses.
 There is no Turn button beside Move and no key for turning (user).
 Things that should move as one (two tables joined) are one asset.
 

@@ -1,6 +1,10 @@
 // The Photobook tab beside the choices: pictures the user snapped in Walk and Overview, in the order they print, each on a page of 11 x 17.
 // The pictures and their order (photobook.json) are in the house's photobook/ folder; the server deletes what was taken out a minute later, so Undo can bring it back.
+// A printed page is as large as most printers can print it: 1/4" stays white at the edges, without a frame or a further margin (user).
+// A photo is only the picture, in whatever look is on: the middle of the view in the shape of the page, which dark bars mark (`#frame`, never in the picture). It is drawn anew at 200 dots to an inch (`still` in scene.js), but in lifelike light it is cut out of the sharpened picture on the screen (`still` in photo.js), so it takes no extra time (user).
+// Only while this tab is open in Walk, a slider at the right edge sets how high the camera stands, 6" to 12' above the floor; elsewhere the view goes back to eye height (user; `height` in main.js).
 import { folder } from './units.js';
+import { album } from './album.js';
 const $ = id => document.getElementById(id),
   make = (tag, props, ...kids) => {
     const e = Object.assign(document.createElement(tag), props);
@@ -13,6 +17,13 @@ export function photobook({ api, say, house, info }) {
     moving = null;
   const list = () => info()?.photobook || [],
     url = f => `/houses/${folder(house())}/photobook/${encodeURIComponent(f)}`;
+  const pages = album($('stage'), url, f => {
+    for (const li of $('shots').children) {
+      const is = li.dataset.file === f;
+      if (is && !li.classList.contains('open')) li.scrollIntoView({ block: 'nearest' });
+      li.classList.toggle('open', is);
+    }
+  });
   // one change after the other, each made to the list as it is by then
   const change = (what, fn) =>
     (job = job
@@ -80,7 +91,17 @@ export function photobook({ api, say, house, info }) {
     const li = make(
       'li',
       { draggable: true },
-      make('img', { src: url(f), alt: `Photo ${n}`, draggable: false, decoding: 'async' }),
+      make('img', {
+        src: url(f),
+        alt: `Photo ${n}`,
+        title: 'Open in the album',
+        role: 'button',
+        tabIndex: 0,
+        draggable: false,
+        decoding: 'async',
+        onclick: () => pages.open(all, f),
+        onkeydown: e => e.key === 'Enter' && pages.open(all, f),
+      }),
       make('span', { className: 'n', textContent: n }),
       make(
         'div',
@@ -137,6 +158,7 @@ export function photobook({ api, say, house, info }) {
     $('noshots').hidden = !!l.length;
     $('shotbar').hidden = !l.length;
     $('shots').replaceChildren(...l.map(row));
+    pages.update(l);
   }
   async function print() {
     await job;
@@ -162,5 +184,5 @@ export function photobook({ api, say, house, info }) {
   }
   $('shotprint').onclick = print;
   $('shotclear').onclick = clear;
-  return { add, refresh, paint, print, size: () => list().length };
+  return { add, refresh, paint, print, close: pages.close, size: () => list().length };
 }

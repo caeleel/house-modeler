@@ -1,4 +1,5 @@
 // The 3D view: draws a built model, walks around in it, picks objects. House feet [x, y, z] map to three.js (x, z, -y).
+import { sides, away } from './front.js';
 import { past, folder, readAs } from './units.js';
 import * as THREE from 'three';
 import { aim3, centersOf, edgesOf } from './measure.js';
@@ -1312,6 +1313,7 @@ export class Scene {
       this.soft.restore(now, sky, s => bake(s, true));
       return;
     }
+    // only what was nearly black is brightened: doing more than that came out further from the true light
     if (this.freed?.length && this.soft.uncover(this.freed)) this.showLight(this.soft.now.img);
     this.freed = null;
     if (this.fresh || [...meshes, this.ground].some(m => !m.geometry.attributes.uv1))
@@ -2011,6 +2013,146 @@ export class Scene {
     this.outline();
     this.onChange();
   }
+  // takes the user to what is selected (user): in Walk to a spot a few feet in front of it (front.js), looking at it; in Overview the camera comes near and keeps its direction
+  visit() {
+    const to = this.sel.length && this.spotBefore();
+    if (!to) return;
+    if (this.mode !== 'walk') {
+      const { target, object: cam } = this.orbit,
+        back = cam.position.clone().sub(target),
+        far = clamp(
+          (to.size * 0.9) / Math.tan((cam.fov * Math.PI) / 360),
+          6,
+          Math.max(6, back.length()),
+        ),
+        at = T(to.at);
+      this.glide = {
+        t: 0,
+        target: [target.clone(), at],
+        eye: [cam.position.clone(), at.clone().add(back.setLength(far))],
+      };
+      return;
+    }
+    const e = [to.eye[0], to.eye[1], to.eye[2] + this.eyeUp - this.duck],
+      d = to.at.map((v, i) => v - e[i]),
+      turn = Math.atan2(-d[0], d[1]) - this.yaw;
+    this.air = this.perch = false;
+    this.glide = {
+      t: Math.hypot(...to.eye.map((v, i) => v - this.pos[i])) > 40 ? 1 : 0, // not a flight over the whole lot
+      pos: [[...this.pos], to.eye],
+      yaw: this.yaw,
+      pitch: this.pitch,
+      dy: Math.atan2(Math.sin(turn), Math.cos(turn)),
+      dp: clamp(Math.atan2(d[2], Math.hypot(d[0], d[1])), -1.5, 1.5) - this.pitch,
+    };
+  }
+  // { eye, at, size } for what is selected, or null
+  spotBefore() {
+    const b = new THREE.Box3(),
+      one = this.sel.length === 1 ? this.sel[0] : null,
+      mine = p => this.sel.some(s => p.id === s.id && p.kind === s.kind);
+    if (!this.xrayOn)
+      for (const m of this.root.children)
+        if (mine(m.userData.part)) {
+          m.updateMatrixWorld();
+          b.expandByObject(m);
+        }
+    if (b.isEmpty()) for (const s of this.sel) if (s.at) b.expandByPoint(T(s.at));
+    if (b.isEmpty()) return null;
+    let lo = [b.min.x, -b.max.z, b.min.y],
+      hi = [b.max.x, -b.min.z, b.max.y];
+    const small = () => Math.max(hi[0] - lo[0], hi[1] - lo[1]) <= 12;
+    // of a wall, a floor, a roof or something else large one wants the place that was clicked
+    if (one?.at && (one.kind === 'wall' || !small())) {
+      lo = lo.map((v, i) => Math.max(v, one.at[i] - 2));
+      hi = hi.map((v, i) => Math.min(v, one.at[i] + 2));
+    }
+    const at = lo.map((v, i) => (v + hi[i]) / 2),
+      half = lo.map((v, i) => (hi[i] - v) / 2),
+      size = Math.hypot(...half),
+      room = p => this.roomAt(p)?.id,
+      cam = new THREE.PerspectiveCamera(this.cam.fov, this.cam.aspect),
+      spots = [];
+    for (const { dir, q } of sides(this.model, one, lo, hi, this.pos)) {
+      const deep = Math.abs(dir[0]) * half[0] + Math.abs(dir[1]) * half[1],
+        across = 2 * (Math.abs(dir[1]) * half[0] + Math.abs(dir[0]) * half[1]),
+        d = away(across, 2 * half[2], this.cam.fov, this.cam.aspect);
+      for (const k of [1, 0.7, 0.45]) {
+        const l = deep + Math.max(2, d * k),
+          x = at[0] + dir[0] * l,
+          y = at[1] + dir[1] * l,
+          z = this.groundAt(x, y, lo[2]),
+          [px, py] = this.push(x, y, z);
+        if (Math.hypot(px - x, py - y) > 0.4) continue; // no room to stand
+        const near = [at[0] + dir[0] * (deep + 0.5), at[1] + dir[1] * (deep + 0.5), z + 1];
+        const known = q > 8 && /^(wall|door|window|opening)$/.test(one.kind), // no need to see its very middle: an open door leaves a hole there
+          same = room(near) === room([px, py, z + 1]);
+        spots.push({
+          eye: [px, py, z + EYE],
+          known,
+          q: q + k / 2 - (same ? 0 : known ? 0.5 : 6),
+        });
+      }
+    }
+    spots.sort((a, b) => b.q - a.q);
+    // the first from which it can be seen
+    for (const s of spots.slice(0, 14)) {
+      if (this.xrayOn) break;
+      if (s.known) return { eye: s.eye, at, size };
+      cam.position.copy(T(s.eye));
+      cam.lookAt(T(at));
+      cam.updateMatrixWorld();
+      // its middle, or a spot above, below or beside that, as of a shelf behind the front of another thing
+      for (const [u, v] of [
+        [0, 0],
+        [0, 0.6],
+        [0, -0.6],
+        [0.6, 0],
+        [-0.6, 0],
+      ]) {
+        const a = [at[0] + half[0] * u, at[1] + half[1] * u, at[2] + half[2] * v],
+          n = T(a).project(cam),
+          h = this.pick(n.x, n.y, cam, false) || this.pick(n.x, n.y, cam);
+        if (h && mine(h.part)) return { eye: s.eye, at, size };
+      }
+    }
+    if (spots.length) return { eye: spots[0].eye, at, size };
+    const l = Math.hypot(half[0], half[1]) + 3,
+      a = Math.atan2(this.pos[1] - at[1], this.pos[0] - at[0]),
+      p = [at[0] + Math.cos(a) * l, at[1] + Math.sin(a) * l];
+    return { eye: [...p, this.groundAt(...p, lo[2]) + EYE], at, size };
+  }
+  // the floor below a thing, never the top of a table or a bed
+  groundAt(x, y, z) {
+    const was = this.through;
+    this.through = true;
+    try {
+      return this.floorAt(x, y, z);
+    } finally {
+      this.through = was;
+    }
+  }
+  gliding(dt) {
+    const g = this.glide;
+    if (!!g.pos !== (this.mode === 'walk')) return (this.glide = null);
+    g.t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, g.t + dt / 0.6);
+    const k = g.t * g.t * (3 - 2 * g.t);
+    if (g.pos) {
+      this.pos = g.pos[0].map((v, i) => v + (g.pos[1][i] - v) * k);
+      this.yaw = g.yaw + g.dy * k;
+      this.pitch = g.pitch + g.dp * k;
+      this.aim();
+    } else {
+      this.orbit.target.lerpVectors(...g.target, k);
+      this.orbit.object.position.lerpVectors(...g.eye, k);
+      this.orbit.update();
+      this.dirty = true;
+    }
+    if (g.t === 1) {
+      this.glide = null;
+      this.onChange();
+    }
+  }
   // for the ruler (measure.js): the eye, the pointer and everything it could catch, in house feet. Doors count where they stand; plants do not
   // only, but: the id of a thing of the user's to look at alone, or to look past
   spot(nx, ny, only = null, but = null) {
@@ -2281,13 +2423,12 @@ export class Scene {
         if (h <= z + (s.ground ? 3 : 1.2) && h > best)
           best = h; /* whoever got below the sidewalk comes up again */
       }
-    for (const s of this.model.solids)
-      if (s.z1 < z + 1 && s.z1 > best && inPoly(s.P, x, y)) best = s.z1;
+    for (const s of this.firm()) if (s.z1 < z + 1 && s.z1 > best && inPoly(s.P, x, y)) best = s.z1;
     return best;
   } // anything low enough to step over can also be stood on
   // inside the ground or another solid (after a fall, or an edit that put something here): the top of it, to be lifted onto
   buried(x, y, z) {
-    const s = this.model.solids.filter(
+    const s = this.firm().filter(
       s => s.z0 < z + 2 && s.z1 > z + 2 && s.z1 < z + 8 && inPoly(s.P, x, y),
     );
     return s.length ? Math.max(...s.map(s => s.z1)) : null;
@@ -2323,10 +2464,32 @@ export class Scene {
         };
       });
   }
+  // the leaves of real doors, not of cupboards, showers and the like
+  doorLeaves() {
+    const m = this.model;
+    if (this.doorsOf !== m) {
+      this.doorsOf = m;
+      this.doorIds = new Set(m.openings.filter(o => o.kind === 'door').map(o => o.id));
+    }
+    return this.leaves().filter(l => this.doorIds.has(l.door));
+  }
+  // what stops people: everything, or nothing at all in ghost mode (user)
+  firm() {
+    return this.through ? [] : this.model.solids;
+  }
+  setThrough(on) {
+    this.through = on;
+    if (on || !this.model) return;
+    // whoever stands inside something is moved out beside it, not lifted on top
+    for (let i = 0; i < 4; i++)
+      [this.pos[0], this.pos[1]] = this.push(this.pos[0], this.pos[1], this.pos[2] - EYE);
+    this.aim();
+    this.onChange();
+  }
   push(x, y, z, r = 0.55) {
     const all = [
-      ...this.model.solids.filter(s => !this.held || s.on !== `asset ${this.held}`),
-      ...this.leaves(),
+      ...this.firm().filter(s => !this.held || s.on !== `asset ${this.held}`),
+      ...(this.through ? [] : this.leaves()),
     ];
     for (let it = 0; it < 2; it++)
       for (const s of all) {
@@ -2374,6 +2537,7 @@ export class Scene {
     this.dirty = true;
   }
   place(eye, target) {
+    this.glide = null;
     this.air = this.perch = false;
     this.duck = 0;
     this.pos = [...eye];
@@ -2869,8 +3033,9 @@ export class Scene {
     this.ahead.tick(t);
     if (this.fade) this.fading(dt);
     if (this.soft.owed && t - this.soft.since > 5000 && !this.keys.size) this.soft.pay();
+    if (this.glide) this.gliding(dt);
     if (this.led) this.led(dt); /* a guest's view, moved by the host's (share.js) */
-    else if (this.mode === 'walk') {
+    else if (this.mode === 'walk' && !this.glide) {
       const K = this.keys,
         f = (K.has('KeyW') || K.has('ArrowUp')) - (K.has('KeyS') || K.has('ArrowDown')),
         r = K.has('KeyD') - K.has('KeyA'),
@@ -2898,12 +3063,13 @@ export class Scene {
       const z = this.pos[2] - EYE,
         rise = K.has('Space');
       let F = this.floorAt(this.pos[0], this.pos[1], z);
+      if (this.through && !this.air && !rise && F < z - 3) F = z; // a ghost that leaves the house through a wall stays at that height, so it can also come back in
       if (rise) this.air = true;
       if (this.air || this.perch) {
         const d = this.plumb(-1, EYE + 2),
           top = d === null ? -1e9 : this.pos[2] - d,
           was = this.perch;
-        this.perch = top > F + 0.02 && top < z + 1.2;
+        this.perch = !this.through && top > F + 0.02 && top < z + 1.2;
         if (this.perch) F = top;
         if (was && z - F > 1.2) this.air = true;
       } // perch: standing on something that is not a floor, such as a roof
@@ -2917,7 +3083,7 @@ export class Scene {
         for (let i = 0, n = Math.ceil(v / 0.2); i < n; i++)
           to = this.push(to[0] + (sx * v) / n, to[1] + (sy * v) / n, z);
         /* in short steps: running in one long step went through walls */ const [x, y] =
-          this.air || this.perch ? to : this.step(this.pos.slice(0, 2), to, z);
+          this.air || this.perch || this.through ? to : this.step(this.pos.slice(0, 2), to, z);
         this.pos[0] = x;
         this.pos[1] = y;
         this.aim();
@@ -2925,7 +3091,7 @@ export class Scene {
       }
       if (rise) {
         const go = LIFT * dt,
-          d = this.plumb(1, go + 0.5);
+          d = this.through ? null : this.plumb(1, go + 0.5);
         this.pos[2] += d === null ? go : clamp(d - 0.5, 0, go);
         this.aim();
         this.onChange();

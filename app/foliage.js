@@ -2,6 +2,7 @@
 // `loose` makes a tree out of a quarter of its leaf cards, each larger, and a brush then goes over the finished picture, only where there is foliage. The house itself is not touched.
 // The brush (a Kuwahara filter): around each point the leaves are averaged in eight directions and the calmest directions win, so leaves run together into flat dabs with crisp edges between light and shade. Small gaps close, dabs get a loose darker edge here and there, as if gone over with a pencil.
 // No blotches of color fixed to the screen: they stand still while the garden moves behind them, like dirt on a window, which looked uncanny (user). Three smaller things still are, back at the user's wish: a faint fine grain, the wobble of the plants' edges (`ragged`) and where their outlines fade (`hand`).
+// Buildings in the background stay as they are: neither dabs of paint nor a blur, as if out of focus, was right (user). What keeps a lawn from turning into one flat green are its patches of different greens (user; `LAWN` in textures.js).
 // Plants say in the picture's alpha that they are leaves (`mark` in plants.js), as for the pencil view. Lawns say it with a mark of their own (.9) and are painted first, by themselves: they keep their edge against paving and walls, without the ragged rim of plants, and the plants then go over them.
 import * as THREE from 'three';
 import { mark } from './plants.js';

@@ -1,5 +1,6 @@
 // The ruler (M) in Walk, Overview and on plan sheets: two clicks give a distance, and the pointer catches corners, middles and edges. With Shift the distance is square to what was clicked first: straight out from that wall, edge or line.
 // `aim3` finds the spot in the house, `aim2` on a sheet. Both answer { p, kind, dirs, dir, on }: the spot (house feet or sheet units), what was caught ('corner' | 'middle' | 'center' (of a flat face) | 'edge' | 'crossing' | 'line' | 'face' | null), the directions square to the surfaces or lines that meet there, and that of the surface under the pointer.
+// Tab locks the direction from the first spot to the pointer, until the next Tab (user): then only the distance follows, and what is caught counts as far as it lies along that line (`alongLine`, `onLine`; also in move.js).
 import { exact } from './units.js';
 const sub = (a, b) => a.map((v, i) => v - b[i]),
   dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0),

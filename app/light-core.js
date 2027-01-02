@@ -549,6 +549,7 @@ export function plain(p) {
       )
         wide[i] = 1;
     }
+    // larger curved pieces and thin carved ones stay whole: simplified, they got ragged patches of light
     for (let t = 0; t < n; t++) kept[t] = wide[idx[t * 3]];
     for (let i = 0; i < V; i++)
       if (wide[i]) {

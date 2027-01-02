@@ -152,6 +152,7 @@ export class Chip {
   // the device and its programs; kept from one edit to the next
   static async open(found) {
     // found(name): there is a chip; its programs still have to be translated, which can take long the first time, above all on Windows
+    // Chrome on Windows picks the weaker chip of a laptop by itself, whatever is asked for here
     const a = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!a || a.isFallbackAdapter || a.info?.isFallbackAdapter) return null;
     const m = Math.min(a.limits.maxStorageBufferBindingSize, a.limits.maxBufferSize);

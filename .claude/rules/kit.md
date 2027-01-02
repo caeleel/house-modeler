@@ -46,6 +46,7 @@ paths:
   On a hypar roof it sits on tapered boards that make the best-fitting flat seat: `curb` = their height above the roof at the lowest corner (4"), `shaft` = the wood inside, `frame` = the metal outside.
   `stair(id, { from, to, width, z0, z1, risers })`: one straight flight (`block: true` = solid steps of brick or stone, without a lip; `riser` = material of their fronts).
 - `object(id, { at, z, turn, context }, () => {...})` with `box({ x, y, z, mat })` (`tip: { axis: 'x' | 'y', deg, at }` leans it; `at` = [y or x, z] of the line it turns about), `cyl({ at, r, z, mat })`, `prism({ outline, z, mat })` (`wrap: true` runs the pattern on around its sides, for curves; with `x: [from, to]` and the outline in [y, z], or `y` and [x, z], in place of `z` it is an upright board cut to that shape; `holes: [outline, ...]` cuts through it, level or upright), `rod({ from, to, r, mat })` in its local coordinates.
+  `front: 'n' | 's' | 'e' | 'w'` (as on the plan) = the side one looks at it from, for Go to in the navigation pane, where the widest open side is not it.
   The pieces also work alone with an `id`.
   Also `casement({ from, to, z, hinge: 'start' | 'end', swing: 'left' | 'right', mat, outside })` (a window sash that opens; one per object;
   `frameless: true` makes it a shower door of bare glass with a bar and wall hinges at the heights `hinges` (a fixed block on a plate, a U-shaped
@@ -120,3 +121,11 @@ paths:
   `boards: { w, l, gap, vary, shift, stack }` lays it as separate boards (feet).
   Fronts of one set of cabinets must share a grain direction: use 'fir panel' (always vertical) for all of them, 'fine fir' for shelves, tops and rails.
   `image` is a path in the house folder, `size` the feet it covers, `raise` moves the pattern up on walls by that many feet (negative = down), to start tile rows at a given line.
+- Glass and plastic that light comes through, mostly seen in lifelike light:
+  A `frost` material with `milky: true` (resin, paper, opal plastic) scatters light inside it: what comes through leaves evenly in every direction, so a lamp behind it makes all of it glow and does not show itself (`MILK`); give it a real share of light (`frost` .15 for dark resin, .55 for opal plastic) and a weak bulb, not the other way around.
+  `reflect` (.4) = the share a frosted or milky sheet throws back: raise it for a shade that should look white by day, with `frost` + `reflect` under 1.
+  Other frost is glass with a rough skin, which only blurs what is behind it.
+  `flutes` (width of a rib in feet) on a frost material makes it fluted glass in lifelike light: each upright rib is a lens (`flute` in `trace.metal`), and its `image` of ribs only serves the live view.
+  `haze` (0 to 1) on a frost material is the share of light that each face scatters, as threads of sheer cloth or fibers of vellum do: a pale veil over the blurred view (`rough` = how blurred); with an `opacity` of .5 or more the live view shows it see-through too, but sharp.
+  The material `mirror` is a true mirror in lifelike light, and light is aimed through see-through glass (`opacity` under .5).
+  `soft: true` on a material (or `'fluffy'`, as for towels) gives it the lighter lines of cloth in the pencil view.

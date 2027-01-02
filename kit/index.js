@@ -527,6 +527,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
         z0: world([0, 0, z[0]])[2],
         z1: world([0, 0, z[1]])[2],
         staged: staged(),
+        ...(o.points && z[1] - z[0] > 3.5 && { glass: true }), // a pane as tall as a wall is one, for whoever walks through things
         ...(holder && { on: `${holder.kind} ${holder.id}` }),
       });
   };
@@ -569,6 +570,9 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
       ...(o.door && { door: o.door, leaf: o.leaf, grip: o.grip !== false }),
       ...(o.sets && { sets: o.sets }),
       ...(o.staging && { staged: true }),
+      ...(/^[nsew]$/.test(o.front)
+        ? { front: o.front }
+        : kind === 'asset' && !assets[o.asset]?.overhead && { front: [Math.sin(a), -Math.cos(a)] }), // where to stand to look at it (app/front.js); the library's things are drawn facing -y
     });
     if (o.slide) {
       const [x, y] = o.slide,
@@ -668,7 +672,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
       }
       return;
     } // inside an object: part of it, so that several make one thing
-    stand('asset', o.id || name, { ...o, product: A.product }, () => A.build(kit, o));
+    stand('asset', o.id || name, { ...o, asset: name, product: A.product }, () => A.build(kit, o));
     objects.at(-1).asset = name;
   };
   kit.box = o => {
@@ -3775,6 +3779,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
             P: [w.at(q[0], mid - 0.15), w.at(q[1], mid - 0.15), w.at(q[1], mid), w.at(q[0], mid)],
             z0: z,
             z1: z + z1,
+            door: o.id,
           });
         }
         slide(k > 0 ? s0 : m - 0.1, k > 0 ? m + 0.1 : s1, mid + 0.08, k * (o.width / 2), '');

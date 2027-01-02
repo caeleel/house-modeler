@@ -16,11 +16,13 @@ import { SHEETS, CSS, sheet, hasDrawings } from './drawings.js';
 import { picture, pagePicture, dxf, detailFile, DETAIL_CSS } from './details.js';
 import { SHEET as PAGE, pages as pagesOf } from '../kit/detail.js';
 import { photobook } from './photobook.js';
+import { loading, lightRing } from './loading.js';
 import { bundle } from './share.js';
 import { bare, isStaged } from './staging.js';
 import { circuitOf, colorOf, feeding, placeName, wires } from './wiring.js';
 import { Pies } from './pies.js';
 import { WorkLog } from './worklog.js';
+import { Floorplan } from './floorplan.js';
 import { GROUPS as WOOD, PIPES, groupOf } from './xray.js';
 import { describe, fits, lengthOf } from '../kit/framing.js';
 const B = globalThis.BUNDLE ? bundle(globalThis.BUNDLE) : null; // set only in a bundle made by share/build.mjs: one house with a host and guests, without Claude, plans and lists
@@ -648,8 +650,20 @@ function paint() {
     const d = $('settled'),
       l = el('dl');
     d.hidden = !done.length;
-    for (const o of done)
-      l.append(el('dt', o.id), el('dd', o.alts.find(a => a.name === o.chosen)?.label || o.chosen));
+    for (const o of done) {
+      const r = el('div'),
+        b = el('button', 'Unsettle', 'quiet away');
+      b.title = 'Bring this choice back';
+      b.setAttribute('aria-label', `Unsettle ${o.id}, bringing the choice back`);
+      b.onclick = () => bringBack(o, b);
+      b.hidden = !!B || !!past.v;
+      r.append(
+        el('dt', o.id),
+        el('dd', o.alts.find(a => a.name === o.chosen)?.label || o.chosen),
+        b,
+      );
+      l.append(r);
+    }
     d.replaceChildren(
       (() => {
         const s = el('summary', 'Settled ');
@@ -676,7 +690,7 @@ function selbar() {
       if (held && (!in3d() || mover.item?.id !== held)) letGo();
     }, 30);
   /* after the outline is gone */ const s = S.sel;
-  $('selbar').hidden = !in3d() || !s.length;
+  $('selbar').hidden = $('aimbtn').disabled = !in3d() || !s.length;
   if (!s.length) mover.watch(null);
   if (s.length) {
     const m = document.createElement('small');
@@ -1753,6 +1767,7 @@ $('stage').addEventListener('animationend', e => {
 const sideTab = t => {
   if (B || t !== 'book') t = 'choices';
   $('book').hidden = t !== 'book';
+  if (t !== 'book') book?.close();
   $('picks').hidden = t !== 'choices';
   for (const b of $('sidetabs').children) b.setAttribute('aria-selected', b.dataset.tab === t);
 };
@@ -2011,11 +2026,29 @@ async function putAway(o, b) {
       label: now.label,
       others: o.alts.filter(a => a !== now).map(a => a.label),
     });
-    say(`Kept "${now.label}" for ${o.id}. Ask Claude if you want the choice back.`);
+    say(`Kept "${now.label}" for ${o.id}. Unsettle, under Settled, brings the choice back.`);
     await rebuild();
   } catch (e) {
     b.disabled = false;
     say(`Could not put it away: ${e.message}`);
+  }
+}
+// the picker comes back, still showing what it was settled on
+async function bringBack(o, b) {
+  const h = house;
+  b.disabled = true;
+  try {
+    await picking;
+    const r = await api('/api/decide', { house: h, id: o.id, back: true });
+    if (h !== house || !info) return;
+    info.choices = r.choices;
+    choices[o.id] = o.chosen;
+    store.set('choices', choices);
+    say(`${o.id} is open again.`);
+    await rebuild();
+  } catch (e) {
+    b.disabled = false;
+    say(`Could not bring it back: ${e.message}`);
   }
 }
 // what is showing of each open option is kept in the house's choices.json, so that it is saved with a version and the same in every browser. What the browser itself remembers only fills in for options that are not in that file. picks = flips that are not in the file (yet): while an old version is looked at they stay there
@@ -2103,6 +2136,45 @@ function logging(on) {
 }
 $('logbtn').onclick = () => logging(!log.on); // what goes on in the background (worklog.js)
 logging(box.hmLog === '1');
+// ghost mode: walk through everything, walls and doors too (`through` in scene.js). Off again after a reload
+$('ghostbtn').onclick = () => {
+  S.setThrough(!S.through);
+  $('ghostbtn').setAttribute('aria-pressed', S.through);
+  $('view').focus({ focusVisible: false });
+};
+// the navigation pane: the floor plan (floorplan.js), going to what is selected, ghost mode. The library, the wiring and the X-ray list take its corner while they are open
+const floorplan = new Floorplan($('nav'), $('plan'), {
+  scene: () => (in3d() && S ? S : null),
+  go: (x, y, floor) => {
+    if (mode !== 'walk') go('walk');
+    const z = S.floorAt(x, y, floor),
+      [px, py] = S.push(x, y, z),
+      eye = [px, py, S.floorAt(px, py, floor) + EYE];
+    S.place(eye, [eye[0] - Math.sin(S.yaw), eye[1] + Math.cos(S.yaw), eye[2]]);
+    $('view').focus({ focusVisible: false });
+  },
+});
+function planning(on) {
+  if (B?.guest) return;
+  floorplan.show(on);
+  box.hmPlan = on ? '1' : '';
+  $('planbtn').setAttribute('aria-pressed', on);
+}
+$('planbtn').onclick = () => {
+  const under = !$('library').hidden || !$('wiring').hidden || S.xrayOn;
+  if (under) {
+    library(false);
+    wiring(false);
+    xray(false);
+  }
+  planning(under || !floorplan.shown);
+};
+$('navx').onclick = () => planning(false);
+if (box.hmPlan === '1') planning(true);
+$('aimbtn').onclick = () => {
+  S.visit();
+  $('view').focus({ focusVisible: false });
+};
 // only the picture: everything else goes, and the button too until the mouse moves
 let rest = 0;
 const clean = on => {
@@ -2136,6 +2208,7 @@ $('clean').onclick = () => {
 function go(m) {
   const was = mode;
   mode = m;
+  if (!in3d()) book?.close();
   const d3 = in3d();
   if (m === 'build') rule(false);
   ruler.a = ruler.b = null;
@@ -2469,6 +2542,14 @@ $('pastx').onclick = () => {
   $('histbtn').focus();
 };
 async function route() {
+  const wait = loading();
+  try {
+    await enter(wait);
+  } finally {
+    wait.done(!house);
+  }
+}
+async function enter(wait) {
   closeNote(true);
   unhand();
   past.v = null;
@@ -2476,6 +2557,7 @@ async function route() {
   hist.paint();
   const id = B ? B.info.id : decodeURIComponent(location.hash.slice(1));
   if (!id) {
+    book?.close();
     house = null;
     info = model = null;
     $('work').hidden = true;
@@ -2507,6 +2589,7 @@ async function route() {
   $('work').hidden = false;
   S ??= setup3d();
   V ??= setupSheets();
+  book?.close();
   house = id;
   model = null;
   error = null;
@@ -2554,14 +2637,20 @@ async function route() {
     }
     hist.paint();
   }
+  wait.name(info.title);
   mode = store.get('mode') || (info.hasModel ? 'walk' : 'sheets');
   await rebuild();
   if (!model?.walls.length && mode !== 'build') mode = 'sheets';
+  const early = in3d();
+  if (early) {
+    go(mode);
+    wait.done();
+  } // the sheet for Plans is read behind it
   const [f, p] = store.get('sheet') || [];
   renaming = null;
   if (allFiles().length)
     await show(allFiles().includes(f) ? f : allFiles()[0], allFiles().includes(f) ? p : 1);
-  go(mode);
+  if (!early) go(mode);
 }
 $('new').onsubmit = async e => {
   e.preventDefault();
@@ -3928,6 +4017,8 @@ if (B) {
     sun,
   });
 } else addEventListener('hashchange', route);
+if (B) $('loading').remove();
+lightRing(() => S);
 if (!B)
   await new Promise(r => {
     const t = setInterval(() => {
@@ -4000,6 +4091,10 @@ const own = () =>
       'light-patch.js',
       'worklog.js',
       'pies.js',
+      'album.js',
+      'loading.js',
+      'floorplan.js',
+      'front.js',
     ].map(f =>
       fetch(`/app/${f}`).then(r => {
         if (!r.ok) throw 0;

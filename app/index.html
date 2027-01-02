@@ -14,6 +14,10 @@
     <link rel="stylesheet" href="/app/style.css" />
   </head>
   <body>
+    <div id="loading" role="status" aria-label="Loading">
+      <div class="ring"></div>
+      <p id="loadname"></p>
+    </div>
     <main id="home" hidden>
       <h1>Houses</h1>
       <form id="new">
@@ -204,6 +208,38 @@
               <path d="M12.5 1v23M1 12.5h23" /></svg
           ></i>
         </div>
+        <section id="nav" aria-label="Navigate" hidden>
+          <header>
+            <h2>Navigate</h2>
+            <button
+              id="aimbtn"
+              class="icon"
+              disabled
+              title="Go to what is selected"
+              aria-label="Go to what is selected"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"
+                />
+                <circle cx="12" cy="12" r="2.6" />
+              </svg></button
+            ><button
+              id="ghostbtn"
+              class="icon"
+              aria-pressed="false"
+              title="Ghost mode: walk through walls, doors and everything else"
+              aria-label="Ghost mode"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 20.2V11a7 7 0 0 1 14 0v9.2l-2.3-1.9-2.4 1.9-2.3-1.9-2.3 1.9-2.4-1.9z" />
+                <path d="M9.6 10.6v1M14.4 10.6v1" />
+              </svg></button
+            ><button id="navx" aria-label="Close the navigation pane">×</button>
+          </header>
+          <div id="plan"></div>
+        </section>
+        <div id="lightring" class="ring" role="img" aria-label="Working out the light" hidden></div>
         <div id="worklog" aria-hidden="true" hidden></div>
         <div id="oldbar" role="status" hidden>
           <span id="oldtext"></span><button id="oldnow" class="primary">Back to now</button
@@ -319,6 +355,17 @@
             </div>
             <div class="grp" id="gplace">
               <button
+                id="planbtn"
+                class="icon"
+                aria-pressed="false"
+                title="Navigate: floor plan, go to what is selected, ghost mode"
+                aria-label="Navigate"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.8" />
+                  <path d="M15.9 8.1l-2.3 5.5-5.5 2.3 2.3-5.5z" />
+                </svg></button
+              ><button
                 id="libbtn"
                 class="icon"
                 aria-pressed="false"

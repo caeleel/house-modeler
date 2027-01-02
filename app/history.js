@@ -1,6 +1,7 @@
 // The History column at the right (clock button at the top right): the branches of a house and the saved versions of each, kept by git in the house's own folder (server/history.mjs).
 // The eye beside a version (not a click on its row, which happened by accident (user)) shows it with the same camera, straight out of git: no file changes, and nothing can be edited there. Only Undo, Redo, Save version, New branch, Switch and Delete change anything.
 // Every change is kept by itself, as a step one can undo (also with Cmd+Z, `undo` in main.js); the list shows only the versions the user named (user).
+// Undo and Redo walk along the steps and the lines drawn on the view as one row, by time (user; `stepTo` in main.js, `line` and `walk` in server/history.mjs). Delete (a trash can, user) asks first in the column itself; the main branch and the open one have none.
 const $ = id => document.getElementById(id),
   make = (tag, props, ...kids) => {
     const e = Object.assign(document.createElement(tag), props);

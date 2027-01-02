@@ -585,6 +585,7 @@ header .right {
 }
 #shots img {
   display: block;
+  cursor: pointer;
   width: 100%;
   aspect-ratio: 11 / 7;
   object-fit: contain;
@@ -829,8 +830,29 @@ header .right {
 #options .alts .no {
   text-decoration: line-through;
 }
+#settled {
+  margin: 22px 0 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#choices[hidden] + #settled {
+  margin-top: 14px;
+  padding-top: 0;
+  border: 0;
+}
 #settled dl {
-  margin: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 12px;
+}
+#settled dl div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  align-items: center;
+}
+#settled dl button {
+  grid-area: 1 / 2 / 3;
 }
 #settled dt {
   color: var(--mute);
@@ -840,7 +862,7 @@ header .right {
   text-transform: uppercase;
 }
 #settled dd {
-  margin: 0 0 8px;
+  margin: 0;
 }
 
 /* the History column, and the bar over the view while an older version shows */
@@ -1042,6 +1064,255 @@ header .right {
 }
 #branches .ver small {
   color: var(--mute);
+}
+#nav {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  z-index: 3;
+  width: 220px;
+  overflow: hidden;
+}
+#nav header,
+#plan div {
+  position: relative;
+  z-index: 1; /* over the view cone */
+}
+#nav header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 2px 12px;
+}
+#nav h2 {
+  flex: 1;
+  font-size: 13px;
+}
+#nav header button {
+  padding: 4px;
+}
+#nav header svg {
+  width: 18px;
+  height: 18px;
+}
+#nav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+#navx {
+  border-color: transparent;
+  background: none;
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 9px;
+}
+#navx:hover {
+  background: var(--hover);
+}
+#stage:has(#oldbar:not([hidden])) #nav {
+  top: 70px;
+}
+/* below the navigation pane, still at the right edge (user) */
+#stage:has(#nav:not([hidden])) #height {
+  top: min(max(50%, 490px), 100% - 165px);
+}
+#plan {
+  padding: 0 8px 8px;
+}
+#plan svg {
+  overflow: visible;
+  display: block;
+  width: 100%;
+  height: auto; /* not that of an icon, nor its outlines, which would be over a foot thick here */
+  stroke: none;
+  max-height: 240px;
+  cursor: pointer;
+}
+#plan .walls {
+  fill: var(--ink);
+}
+#plan .glass {
+  fill: #fff;
+  stroke: var(--ink);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+#plan .things {
+  fill: #cfd5d0;
+}
+#plan .stairs {
+  fill: none;
+  stroke: var(--mute);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+#plan .doors {
+  fill: var(--mute);
+}
+#plan .cone {
+  fill: var(--blue);
+  opacity: 0.18;
+}
+#plan .dot {
+  fill: var(--blue);
+  stroke: #fff;
+  stroke-width: 0.15;
+}
+#plan .cone,
+#plan .dot {
+  pointer-events: none;
+}
+#plan div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+#plan button {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+#plan button[aria-pressed='true'] {
+  background: var(--soft);
+}
+.guest #nav,
+#work.clean #nav,
+#stage:is(:has(#library:not([hidden])), :has(#wiring:not([hidden])), :has(#xray:not([hidden])))
+  #nav,
+#stage:not(:has(#view:not([hidden]))) #nav {
+  display: none;
+}
+#album {
+  position: absolute;
+  inset: 0;
+  z-index: 6; /* over the toolbar, the height slider and the navigation pane (user) */
+  background: #161816;
+  color: #fff;
+  outline: none;
+}
+#album img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: pointer;
+}
+/* only the messages stay above it, for Undo after a photo is removed */
+#stage:has(#album) #dock {
+  z-index: 7;
+  pointer-events: none;
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#stage:has(#album) #dock > :not(#notice) {
+  visibility: hidden;
+}
+#stage:has(#album) #notice {
+  pointer-events: auto;
+  border-radius: 14px;
+}
+#shots li.open {
+  outline: 2px solid var(--blue);
+}
+#album button {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(20, 24, 21, 0.55);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+}
+#album button:disabled {
+  opacity: 0.25;
+}
+#album .prev,
+#album .next {
+  top: calc(50% - 22px);
+}
+#album .prev {
+  left: 16px;
+}
+#album .next {
+  right: 16px;
+}
+#album .x {
+  right: 16px;
+  top: 16px;
+}
+#album .count {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 16px;
+  padding: 3px 12px;
+  border-radius: 12px;
+  background: rgba(20, 24, 21, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  background: var(--bg);
+  transition: opacity 0.35s;
+}
+#loading.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+#loadname {
+  min-height: 1.4em;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.ring {
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  border: 2.5px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: ring 1.1s linear infinite;
+  will-change: transform; /* so it goes on turning while the page builds the house */
+}
+@keyframes ring {
+  to {
+    transform: rotate(1turn);
+  }
+}
+#lightring {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+  border-color: #fff rgba(20, 24, 21, 0.35) rgba(20, 24, 21, 0.35); /* seen on a white wall too */
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.6));
+  pointer-events: none;
+  animation-duration: 2.6s;
+}
+#work.clean #lightring,
+#stage:not(:has(#view:not([hidden]))) #lightring {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation: none;
+  }
 }
 #worklog {
   position: absolute;
@@ -1638,6 +1909,7 @@ header .right {
 #ask,
 #library,
 #layers,
+#nav,
 #wiring,
 #xray {
   background: var(--glass);
@@ -1646,6 +1918,14 @@ header .right {
   border: 1px solid rgba(20, 30, 24, 0.1);
   border-radius: 14px;
   box-shadow: var(--lift);
+}
+#nav {
+  background: rgba(
+    255,
+    255,
+    255,
+    0.55
+  ); /* more of the house shows through than in the other panels (user) */
 }
 #dock {
   position: absolute;
