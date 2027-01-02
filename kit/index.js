@@ -1928,7 +1928,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
       } // the clamp's inside, closing the notch
       const h = z0 + (z1 - z0) * 0.5;
       for (const k of [-1, 1]) {
-        const d = (p, q) => (k < 0 ? [-q, -p] : [p, q]);
+        const d = (p, q) => /** @type {Vec2} */ (k < 0 ? [-q, -p] : [p, q]);
         for (const z of [h - 0.25, h + 0.22])
           B(m, [L - 0.2, L - 0.17], d(t, 0.13), [z, z + 0.03], grip(dyn));
         B(m, [L - 0.205, L - 0.165], d(0.13, 0.17), [h - 0.3, h + 0.3], grip(dyn));
@@ -1940,7 +1940,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
       const t = o.leaf.thick ?? 0.078,
         s = 0.012,
         n = 0.015,
-        d = (p, q) => (side > 0 ? [p, q] : [-q, -p]);
+        d = (p, q) => /** @type {Vec2} */ (side > 0 ? [p, q] : [-q, -p]);
       dyn.piv = at(end ? L : 0, side * t);
       if (o.leaf.back === m)
         boxIn(
@@ -2112,7 +2112,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
     const g = holder || base(id, 'tree', { context: !!context, ...(staging && { staged: true }) }),
       own = holder ? `plant ${++auto}` : '',
       t = grow(q),
-      turn = (p, [x, y, z]) => {
+      turn = (p, /** @type {number[]} */ [x, y, z]) => {
         const r = new Float32Array(p.length);
         for (let i = 0; i < p.length; i += 3) {
           r[i] = p[i] * c - p[i + 1] * s + x;
@@ -2934,7 +2934,16 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
         B(trim, [s0, s1], [d0, d1], [z1, z1 + c]);
         if (z0 > 0.01) B(trim, [s0, s1], [d0, d1], [z0 - c, z0]);
       }
-    const sash = (m, [a, b], [h0, h1], d, f, th, dyn, gl = o.glass || 'glass') => {
+    const sash = (
+      m,
+      /** @type {number[]} */ [a, b],
+      /** @type {number[]} */ [h0, h1],
+      d,
+      f,
+      th,
+      dyn = undefined,
+      gl = o.glass || 'glass',
+    ) => {
       const D = [d - th / 2, d + th / 2];
       B(m, [a, a + f], D, [h0, h1], dyn);
       B(m, [b - f, b], D, [h0, h1], dyn);
@@ -3230,7 +3239,7 @@ export function build(houseFn, { choices = {}, decisions = {}, placed = [], colo
             }
           }
         let rest = [[0, 1, 0, 1]];
-        const sheet = (m, [s, t, f, h]) =>
+        const sheet = (m, /** @type {number[]} */ [s, t, f, h]) =>
           B(
             m,
             [s, t].map(v => e + k * (L.from[0] + W * v)).sort((x, y) => x - y),

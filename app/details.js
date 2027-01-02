@@ -1263,6 +1263,7 @@ export function dxf({ page, D: one, title, date }) {
         ...(i ? [331, first] : []),
       );
   });
+  /** @type {any[]} */
   const head = ['0', 'SECTION', '2', 'HEADER'];
   for (const [a, ...b] of [
     ['$ACADVER', 1, 'AC1015'],

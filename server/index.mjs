@@ -1225,14 +1225,17 @@ const server = http.createServer(async (q, r) => {
       return json(
         200,
         await photo.load(
-          JSON.parse(decodeURIComponent(q.headers['x-scene'])),
+          JSON.parse(decodeURIComponent(String(q.headers['x-scene']))),
           +q.headers['content-length'] > 0 && +q.headers['content-length'] <= 1e9
             ? { length: +q.headers['content-length'], from: q }
             : await raw(q, 1e9),
         ),
       );
     if (q.method === 'POST' && p === '/api/photo/light')
-      return json(200, await photo.light(JSON.parse(q.headers['x-light']), await raw(q, 1e8)));
+      return json(
+        200,
+        await photo.light(JSON.parse(String(q.headers['x-light'])), await raw(q, 1e8)),
+      );
     if (q.method === 'POST' && p === '/api/photo/view') {
       const [info, img] = await photo.view(await body(q));
       r.writeHead(200, {
@@ -1246,7 +1249,7 @@ const server = http.createServer(async (q, r) => {
     const h = API[`${q.method} ${p}`];
     if (h) {
       const o = await h(q, u);
-      edited(`${q.method} ${p}`, q.data, u);
+      edited(`${q.method} ${p}`, /** @type {any} */ (q).data, u);
       return json(200, o);
     }
     if (q.method !== 'GET') return json(404, { error: 'not found' });
@@ -1311,7 +1314,7 @@ const server = http.createServer(async (q, r) => {
     else r.end();
   }
 });
-server.on('error', e => {
+server.on('error', (/** @type {any} */ e) => {
   console.error(
     e.code === 'EADDRINUSE'
       ? `Port ${PORT} is in use. If the viewer is already running, just open http://localhost:${PORT}`

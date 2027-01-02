@@ -5,6 +5,7 @@ let T = null,
   D = null,
   dir = null,
   parts = new Map(),
+  /** @type {any} */
   timer = 0,
   latest = 0,
   asked = [],

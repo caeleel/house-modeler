@@ -149,10 +149,15 @@ const USES = {
 };
 
 export class Chip {
+  /** @type {any} */
+  d;
+  /** @type {any} */
+  pipes;
   // the device and its programs; kept from one edit to the next
   static async open(found) {
     // found(name): there is a chip; its programs still have to be translated, which can take long the first time, above all on Windows
     // Chrome on Windows picks the weaker chip of a laptop by itself, whatever is asked for here
+    /** @type {any} */
     const a = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!a || a.isFallbackAdapter || a.info?.isFallbackAdapter) return null;
     const m = Math.min(a.limits.maxStorageBufferBindingSize, a.limits.maxBufferSize);
@@ -186,6 +191,8 @@ const FEW = 4, // passes that tell how a door will change the light
   HALT = { message: 'something else is wanted' };
 const NOWHERE_NEAR = [1e7, 1e7, 1e7, 1e7, 1e7, 1e7];
 export class ChipSolver extends Solver {
+  /** @type {(() => boolean) | undefined} */
+  halt;
   constructor(D, chip, passes) {
     super(D);
     this.chip = chip;
@@ -280,7 +287,7 @@ export class ChipSolver extends Solver {
             return [Math.min(...t), Math.max(...t)];
           },
           [a, b] = [span(u), span(v)],
-          over = ([x, y]) => Math.max(0, Math.min(1, y) - Math.max(0, x)),
+          over = (/** @type {number[]} */ [x, y]) => Math.max(0, Math.min(1, y) - Math.max(0, x)),
           both = over(a) * over(b);
         return both / (1 + (a[1] - a[0]) * (b[1] - b[0]) - both) > 0.7;
       },
@@ -475,7 +482,8 @@ export class ChipSolver extends Solver {
         if (!v || typeof v !== 'object') return v;
         if (own.has(v)) return own.get(v);
         let o;
-        if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) own.set(v, (o = v.slice(0)));
+        if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer)
+          own.set(v, (o = /** @type {any} */ (v).slice(0)));
         else if (Array.isArray(v)) {
           own.set(v, (o = []));
           v.forEach((x, i) => (o[i] = copy(x)));
@@ -1022,7 +1030,7 @@ export class ChipSolver extends Solver {
   }
   // a step for all nodes, in portions of some 10 thousandths of a second, so that the page, which draws with the same chip, stays smooth. Never under 8192 nodes: the time measured holds the wait for the page's own picture, and at night, with its spotlights, that made the portions ever smaller and the light take half a minute
   // Each portion waits for its turn between the page's pictures, some 40 ms, so few portions matter more than little work: when rays are traced, nodes count by what they cost (`work`). After an edit most have only a few rays to redo
-  work(kind, { pass, far }) {
+  work(kind, /** @type {any} */ { pass, far }) {
     const u = new Uint32Array(this.nodeData),
       W = new Float32Array(this.D.n),
       few = {
@@ -1087,7 +1095,7 @@ export class ChipSolver extends Solver {
       from += many;
     }
   }
-  async read(b, n, T = Float32Array) {
+  async read(b, n, /** @type {any} */ T = Float32Array) {
     if (this.gone) throw new Error('stopped');
     const d = this.chip.d,
       c = d.createCommandEncoder();

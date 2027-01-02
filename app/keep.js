@@ -45,6 +45,16 @@ export class Models {
 }
 // things that are out of sight, by name. size(thing) in bytes, drop(thing) lets go of it
 export class Pool {
+  /** @type {any} */
+  size;
+  /** @type {any} */
+  list;
+  /** @type {any} */
+  sum;
+  /** @type {any} */
+  most;
+  /** @type {any} */
+  drop;
   constructor(most, size, drop) {
     Object.assign(this, { most, size, drop, list: [], sum: 0 });
   }
@@ -59,7 +69,7 @@ export class Pool {
     this.sum -= e.size;
     this.drop(e.thing);
   }
-  take(name, fits = () => true) {
+  take(name, fits = _thing => true) {
     const i = this.list.findLastIndex(e => e.name === name && fits(e.thing));
     if (i < 0) return null;
     const [e] = this.list.splice(i, 1);

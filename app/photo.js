@@ -385,7 +385,13 @@ async function sendLight(l) {
   if (!r.ok) throw new Error((await r.json()).error);
   sentLight = l.id;
 }
-export async function take(S, key, shown, { soft, on, ...v }, signal) {
+export async function take(
+  S,
+  key,
+  shown,
+  /** @type {any} */ { soft, on, ...v },
+  signal = undefined,
+) {
   // → { blob, info }
   for (let go = 0; ; go++) {
     const scene = await send(S, key, shown, on);
@@ -419,6 +425,16 @@ const STAGES = [
   [1, 200],
 ];
 export class Photo {
+  /** @type {any} */
+  tell;
+  /** @type {any} */
+  over;
+  /** @type {any} */
+  S;
+  /** @type {any} */
+  canvas;
+  /** @type {any} */
+  held;
   constructor(S, canvas, over, tell) {
     Object.assign(this, {
       S,

@@ -28,7 +28,7 @@ export class WorkLog {
   }
   // job: what it belongs to, one at a time each; text; part: 0 to 1 = how much of it is done, or none for a plain line; end: how it ended, if not by being done
   // All of it is done by one worker, the most urgent first. So a job that something else has pushed aside is still there: it stays in sight as waiting, and goes to the bottom when it is its turn again (user)
-  say({ job = '', text, part, end }) {
+  say(/** @type {any} */ { job = '', text, part, end }) {
     const now = performance.now();
     if (part === undefined) {
       if (this.rows.at(-1)?.text === text) return;
@@ -73,7 +73,7 @@ export class WorkLog {
             : r.end
               ? `> ${r.text} ... ${r.end}`
               : `> ${r.text} [${'#'.repeat(n)}${'.'.repeat(CELLS - n)}] ${Math.round(r.part * 100)}%${r === this.last ? '' : ' waiting'}`;
-        d.style.opacity = r.end ? Math.max(0.25, 1 - (rows.length - 1 - i) * 0.1) : 1;
+        d.style.opacity = String(r.end ? Math.max(0.25, 1 - (rows.length - 1 - i) * 0.1) : 1);
         return d;
       }),
     );

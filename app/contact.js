@@ -10,6 +10,14 @@ const V =
   HEAD = `uniform sampler2D depth; uniform mat4 back; varying vec2 p;
     vec3 at(vec2 q) { vec4 h = back * vec4(vec3(q, texture2D(depth, q).r) * 2. - 1., 1.); return h.xyz / h.w; }`;
 export class Contact {
+  /** @type {any} */
+  a;
+  /** @type {any} */
+  b;
+  /** @type {any} */
+  whole;
+  /** @type {any} */
+  rest;
   constructor() {
     this.u = {
       depth: { value: null },
@@ -140,7 +148,7 @@ export class Contact {
     const half = [Math.ceil(x / 2), Math.ceil(y / 2)];
     [this.a, this.b] = [0, 1].map(
       () =>
-        new THREE.WebGLRenderTarget(...half, {
+        new THREE.WebGLRenderTarget(.../** @type {Vec2} */ (half), {
           type: THREE.HalfFloatType,
           format: THREE.RGBAFormat,
           depthBuffer: false,
@@ -148,7 +156,7 @@ export class Contact {
           magFilter: THREE.NearestFilter,
         }),
     );
-    this.u.half.value.set(...half);
+    this.u.half.value.set(.../** @type {Vec2} */ (half));
     this.u.px.value.set(1 / x, 1 / y);
   }
   // everything that stands still as one piece: hundreds of drawing commands on top of those of the picture made walking uneven (user). Made anew when something is added, hidden, moved or taken away

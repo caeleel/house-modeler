@@ -18,7 +18,7 @@ const area = P =>
         ? !c
         : c;
     }, false),
-  middle = P => [0, 1].map(k => P.reduce((s, p) => s + p[k], 0) / P.length),
+  middle = P => /** @type {Vec2} */ ([0, 1].map(k => P.reduce((s, p) => s + p[k], 0) / P.length)),
   path = (P, open) =>
     `M${P.map(p => `${p[0].toFixed(2)} ${(-p[1]).toFixed(2)}`).join('L')}${open ? '' : 'Z'}`;
 export const storeys = m => m.levels.filter(l => m.rooms.some(r => r.level === l.id));
@@ -101,6 +101,14 @@ export function planOf(m, level) {
 
 // on: { scene(), go(x, y, z): walk there, z = the floor of that level }
 export class Floorplan {
+  /** @type {any} */
+  pane;
+  /** @type {any} */
+  on;
+  /** @type {any} */
+  doors;
+  /** @type {any} */
+  cone;
   constructor(pane, box, on) {
     Object.assign(this, { pane, on, shown: false, drawn: null, key: '' });
     const el = (tag, c, to) => {
@@ -174,7 +182,7 @@ export class Floorplan {
       ...all.map(l => {
         const b = document.createElement('button');
         b.textContent = l.id;
-        b.setAttribute('aria-pressed', l.id === level.id);
+        b.setAttribute('aria-pressed', String(l.id === level.id));
         b.onclick = () => (this.pick = l.id);
         return b;
       }),

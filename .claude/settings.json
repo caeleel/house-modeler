@@ -3,6 +3,12 @@
     "UserPromptSubmit": [
       { "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/server/hook.mjs\"", "timeout": 6 }] }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|Bash",
+        "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/server/types.mjs\" hook", "timeout": 20 }]
+      }
+    ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/server/hook.mjs\" done", "timeout": 30 }] }
     ]

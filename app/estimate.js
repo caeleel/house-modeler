@@ -106,7 +106,7 @@ export function reckon(info) {
   const est = info.estimate,
     off = new Set(est?.off),
     all = items(info),
-    R = rates(info),
+    R = /** @type {any} */ (rates(info)),
     by = new Map(
       Object.keys(TRADES)
         .sort()
@@ -151,7 +151,7 @@ export function reckon(info) {
   };
 }
 // one change by the user: { ids, on } checks or unchecks, { id, n, each } sets numbers (null = back to the one in `cost`)
-export function change(est, { ids, on, id, n, each }, rows) {
+export function change(est, /** @type {any} */ { ids, on, id, n, each }, rows) {
   const known = new Map(rows.map(r => [r.id, r])),
     off = new Set((est?.off || []).filter(i => known.has(i))),
     set = structuredClone(est?.set || {}),
@@ -190,7 +190,9 @@ const el = (t, x, c) => {
 const keyed = (box, k) => [...box.querySelectorAll('[data-key]')].find(e => e.dataset.key === k);
 // a list is drawn anew after each change: this puts the cursor back where it was, with what was being typed
 export function keepPlace(box) {
-  const was = box.contains(document.activeElement) ? document.activeElement : null,
+  const was = /** @type {any} */ (
+      box.contains(document.activeElement) ? document.activeElement : null
+    ),
     key = was?.dataset.key,
     draft =
       was?.type === 'text' && was.value !== was.defaultValue

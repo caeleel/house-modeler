@@ -546,8 +546,10 @@ export function plainM(s) {
 
 // ---------- the drawing: every block, dimension and xref taken apart into lines, fills and texts, in the coordinates of its space
 export class Drawing {
+  /** @type {any} */
+  odd;
   // others: (stem) => text of that DXF, or null
-  constructor(text, others = () => null, depth = 0) {
+  constructor(text, others = _name => null, depth = 0) {
     const F = (this.F = new File(text));
     this.missing = [];
     this.skipped = {};
@@ -1063,7 +1065,7 @@ export class Drawing {
               raw = [...F.all(r, 3), F.raw(r, 1) ?? ''].join(''),
               k = raw.match(/^\{?(?:\\[^H;]*;)*\\H([\d.]+)(x?);/),
               h = F.f(r, 40),
-              hh = k ? (k[2] ? h * k[1] : +k[1]) : h;
+              hh = k ? (k[2] ? h * +k[1] : +k[1]) : h;
             text(plainM(raw).split('\n'), spin(rot, F.f(r, 10), F.f(r, 20)), hh, {
               M: m,
               ax: ((j - 1) % 3) / 2,
@@ -1833,7 +1835,7 @@ export function geometry(D, n) {
     lines = [],
     arcs = [],
     text = [],
-    go = (L, M, vis, inside = () => true) => {
+    go = (L, M, vis, inside = _q => true) => {
       for (const i of L) {
         if (!vis(i.layer)) continue;
         if (i.k === 'line') {

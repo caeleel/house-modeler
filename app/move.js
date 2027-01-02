@@ -15,6 +15,22 @@ const rot = ([x, y], deg) => {
   ARC = 0.68 /* how far out the arc lies, as a share of the arms */,
   LOW = 0.05; // held this close to its foot, a thing can be set on something of another height
 export class Mover {
+  /** @type {() => any} */
+  scene;
+  /** @type {any} */
+  house;
+  /** @type {any} */
+  redraw;
+  /** @type {any} */
+  tell;
+  /** @type {any} */
+  save;
+  /** @type {any} */
+  hang;
+  /** @type {any} */
+  room;
+  /** @type {any} */
+  idle;
   // scene(): the 3D view; redraw(); tell(text or null, stage): the line at the top; save(new item, old item, house): a promise; house(): the open one; room(item), hang(item): how much room its foot needs, how far it hangs below the ceiling (0 = it stands); idle(): nothing else has the pointer
   constructor(o) {
     Object.assign(this, o);
@@ -313,11 +329,11 @@ export class Mover {
           return q && [q[0] * W, q[1] * H];
         };
       let best = 11;
-      for (const [id, P] of [
+      for (const [id, P] of /** @type {[string, any[]][]} */ ([
         ['x', [this.arm(0, 0.2), this.arm(0, 1.06)]],
         ['y', [this.arm(1, 0.2), this.arm(1, 1.06)]],
         ['turn', this.arc()],
-      ]) {
+      ])) {
         const Q = P.map(px);
         for (let i = 1; i < Q.length; i++) {
           const a = Q[i - 1],
@@ -403,10 +419,10 @@ export class Mover {
     g.save();
     g.lineCap = g.lineJoin = 'round';
     const two = (path, w = 2, dash) => {
-        for (const [c, z] of [
+        for (const [c, z] of /** @type {any[][]} */ ([
           ['rgba(255,255,255,.85)', w + 3],
           [BLUE, w],
-        ]) {
+        ])) {
           g.strokeStyle = c;
           g.lineWidth = z * k;
           g.setLineDash(dash && c === BLUE ? [5 * k, 5 * k] : []);

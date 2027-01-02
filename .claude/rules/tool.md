@@ -19,5 +19,9 @@ The `<viewer>` note says when an edit held the page up for more than a second, a
 
 There are no unit tests, on purpose: they caught almost nothing, so do not write any.
 Check a change with `npm run check -- <house>` (the model check; do `sample` too after a change to the kit) and by looking at pictures.
+`npm run types` looks for names that do not exist, misspelled options and wrong values without running anything (`server/types.mjs`); with the name of a house it checks that house.
+It runs by itself after your edits (`PostToolUse` in `.claude/settings.json`) and speaks up only when something is wrong; keep it at "nothing wrong", so that whatever it says means something.
+It does not see a misspelled option in a shared variable or handed through a helper.
+A new option of a kit function needs its line in `kit/types.d.ts`; describe other things only where the checker cannot tell by itself.
 `npm run test:flow` (whole flow in a browser over MCP; uses port 5199 and a temporary house) is heavy: run it only when the user asks.
 Not built yet: more fixtures (sinks, toilets, ovens) for the library, real mirrors in the live view, wipe comparison and saved schemes.

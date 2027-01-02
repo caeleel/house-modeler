@@ -61,6 +61,22 @@ export const sameNode = (P, N, has, i, p, n, had, j) => {
   return true;
 };
 export class Book {
+  /** @type {any} */
+  next;
+  /** @type {any} */
+  lamps;
+  /** @type {any} */
+  frame;
+  /** @type {any} */
+  scale;
+  /** @type {any} */
+  now;
+  /** @type {any} */
+  of;
+  /** @type {any} */
+  nodes;
+  /** @type {any} */
+  rects;
   // from a whole layout (`prepare` in light-core.js). parts: as light-core wants them, with `mark` and `stand` (how far their door is open)
   static of(parts, lamps, { luv, sig, spots, data, scale, count, rows }) {
     const b = new Book(),

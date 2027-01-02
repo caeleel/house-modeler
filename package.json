@@ -8,6 +8,7 @@
     "setup:photo": "render/setup.sh",
     "password": "node server/password.mjs",
     "check": "node server/check.mjs",
+    "types": "node server/types.mjs",
     "rules": "node rules/server.mjs",
     "format": "prettier --write . --log-level warn",
     "bundle": "node share/build.mjs",
@@ -24,9 +25,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.180.0",
     "esbuild": "^0.28.2",
     "playwright": "^1.63.0",
     "prettier": "3.10.3",
+    "typescript": "^7.1.2",
     "ws": "^8.23.4"
   }
 }

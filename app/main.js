@@ -27,7 +27,7 @@ import { Floorplan } from './floorplan.js';
 import { GROUPS as WOOD, PIPES, groupOf } from './xray.js';
 import { describe, fits, lengthOf } from '../kit/framing.js';
 const B = globalThis.BUNDLE ? bundle(globalThis.BUNDLE) : null; // set only in a bundle made by share/build.mjs: one house with a host and guests, without Claude, plans and lists
-const $ = id => document.getElementById(id),
+const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id)),
   client = crypto.randomUUID(),
   MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const api = async (p, data) => {
@@ -61,6 +61,7 @@ let house = null,
   waiters = [],
   job = Promise.resolve(),
   staging = true,
+  /** @type {import('./scene.js').Scene | null} */
   S = null,
   V = null,
   C = null,
@@ -77,6 +78,9 @@ const box = B ? B.box : localStorage,
     set: (k, v) => (box[`hm:${house}:${k}`] = JSON.stringify(v)),
   };
 const log = new WorkLog($('worklog'));
+/** @type {any} */
+let sayT,
+  openedSaid = '';
 const say = (t, label, act, warn) => {
   $('status').textContent = t;
   $('status').classList.toggle('warn', !!warn);
@@ -89,8 +93,8 @@ const say = (t, label, act, warn) => {
     };
     $('status').append(b);
   }
-  clearTimeout(say.t);
-  say.t = setTimeout(
+  clearTimeout(sayT);
+  sayT = setTimeout(
     () => ($('status').textContent = ''),
     act || warn ? 15000 : Math.max(6000, t.length * 90),
   );
@@ -270,6 +274,7 @@ const pies = new Pies({
 });
 let held = null,
   ran = 0,
+  /** @type {any} */
   later = 0,
   stirred = 0;
 function letGo() {
@@ -398,7 +403,6 @@ function rebuild() {
         );
         /* still in the file: its removal is on the way */ hooks.tint?.();
         if (!placing) {
-          S.away = null;
           S.ghost(null);
         }
         if (info.lights) S.levels = new Map(Object.entries(info.lights));
@@ -711,6 +715,7 @@ function selbar() {
     const o =
       s.length === 1 && model.objects.find(o => o.id === s[0].id && o.kind === s[0].kind)?.product;
     if (o) {
+      /** @type {any} */
       const l = document.createElement(o.url ? 'a' : 'span');
       l.className = 'product';
       l.textContent = product(o);
@@ -860,7 +865,7 @@ function dimmer(id) {
       })
       .catch(e => say(`Lamp not saved: ${e.message}`));
   };
-  const row = (name, [min, max, step], read, text, to, same, reset) => {
+  const row = (name, /** @type {number[]} */ [min, max, step], read, text, to, same, reset) => {
     const d = document.createElement('label'),
       t = document.createElement('span'),
       i = document.createElement('input'),
@@ -873,9 +878,9 @@ function dimmer(id) {
     d.className = 'dim';
     t.textContent = name;
     i.type = 'range';
-    i.min = min;
-    i.max = max;
-    i.step = step;
+    i.min = String(min);
+    i.max = String(max);
+    i.step = String(step);
     i.setAttribute('aria-label', name);
     b.type = 'button';
     b.textContent = 'Reset';
@@ -963,7 +968,7 @@ const stillsOf = f => (info.stills?.[f] || []).map(n => `stills/${f}/${n}`),
   ],
   plain = f => f.replace(/^(working|stills\/[^/]+)\//, '');
 // a video: the player, and under it the pictures Claude took out of it (server/video.mjs). A click on one opens it like any photo, with notes and drawing; one on its time goes to that moment in the video
-const film = document.querySelector('#film video');
+const film = /** @type {HTMLVideoElement} */ (document.querySelector('#film video'));
 let filmSet = '';
 function filmPage(on) {
   $('film').hidden = !on;
@@ -1044,7 +1049,7 @@ function fileList() {
             ? `Video${info.stills?.[f]?.length ? `, ${info.stills[f].length} picture${info.stills[f].length > 1 ? 's' : ''}` : ''}`
             : 'Kept for the record',
       );
-    b.setAttribute('aria-current', on);
+    b.setAttribute('aria-current', String(on));
     b.title = f.startsWith('working/')
       ? 'Double-click to rename'
       : 'Double-click to rename or move to another group';
@@ -2185,6 +2190,7 @@ $('aimbtn').onclick = () => {
   $('view').focus({ focusVisible: false });
 };
 // only the picture: everything else goes, and the button too until the mouse moves
+/** @type {any} */
 let rest = 0;
 const clean = on => {
   const w = $('work'),
@@ -2335,8 +2341,8 @@ async function opened(f, p) {
     if (h === house) info.sheets[key] = s;
   }
   const r = remarks(D).filter(t => !t.startsWith('Not shown'));
-  if (r.length && opened.said !== `${h} ${f}`) {
-    opened.said = `${h} ${f}`;
+  if (r.length && openedSaid !== `${h} ${f}`) {
+    openedSaid = `${h} ${f}`;
     say(r.join(' '));
   }
 }
@@ -2713,7 +2719,7 @@ function graphicsLost() {
     },
     tell = (t, b) => {
       say(t, 'Reload', again, true);
-      clearTimeout(say.t);
+      clearTimeout(sayT);
       if (!b) $('status').querySelector('button')?.remove();
     };
   const auto =
@@ -2981,6 +2987,7 @@ addEventListener('keydown', e => {
     choose(flip, before[flip]);
 });
 // R (red pen) held down = the pencil, until it is let go (user); a line begun before that is finished first. Not while something is being placed or moved, which drawing would cancel
+/** @type {boolean | string} */
 let penKey = false,
   penDown = false;
 for (const k of ['pointerdown', 'pointerup', 'pointercancel'])
@@ -3342,6 +3349,7 @@ function rule(on) {
 }
 let lines = {},
   atPx = null,
+  /** @type {any} */
   againT = 0; // the lines of the open sheet; where the pointer is
 function linesOf() {
   const { d, page, turn } = V,
@@ -3656,18 +3664,21 @@ const named = a => a.object && model.views.find(v => v.id === a.object),
                 throw new Error('Give object, room, or both eye and target.');
               })();
 // while Claude takes a picture in this page it is covered and takes no input: one page is enough work for the computer, so Claude opens no second one (user)
+/** @type {any} */
+let coverT,
+  covers = 0;
 const cover = async fn => {
   const d = $('wait');
-  clearTimeout(cover.t);
+  clearTimeout(coverT);
   if (!d.open) {
     d.showModal();
     await new Promise(r => setTimeout(r, 60));
   }
-  cover.n = (cover.n || 0) + 1;
+  covers++;
   try {
     return await fn();
   } finally {
-    if (!--cover.n) cover.t = setTimeout(() => d.close(), 1500);
+    if (!--covers) coverT = setTimeout(() => d.close(), 1500);
   }
 }; // it stays a moment, for the next picture
 $('wait').addEventListener('cancel', e => e.preventDefault());
@@ -4017,7 +4028,7 @@ if (!B)
     const t = setInterval(() => {
       if (version) {
         clearInterval(t);
-        r();
+        r(undefined);
       }
     }, 20);
   });

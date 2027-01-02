@@ -39,11 +39,11 @@ export function loose(g) {
     for (let k = 0; k < 6; k++) idx.push(I[q * 6 + k] - q * 4 + j * 4);
   });
   o.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  for (const [name, size] of [
+  for (const [name, size] of /** @type {[string, number][]} */ ([
     ['normal', 3],
     ['uv', 2],
     ['tone', 4],
-  ]) {
+  ])) {
     const A = g.attributes[name].array,
       B = new Float32Array(out.length * 4 * size);
     out.forEach((q, j) => B.set(A.subarray(q * 4 * size, (q + 1) * 4 * size), j * 4 * size));

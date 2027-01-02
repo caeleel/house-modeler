@@ -487,10 +487,10 @@ export function alongLine(a, n, { o, d }) {
 export function guide(g, px, a, n, k, far = 80) {
   const P = [];
   for (let i = -60; i <= 60; i++) P.push(px(add(a, n, far * (i / 60) ** 3)));
-  for (const [c, w, dash] of [
+  for (const [c, w, dash] of /** @type {any[][]} */ ([
     ['rgba(255,255,255,.7)', 3, []],
     [BLUE, 1.2, [3 * k, 5 * k]],
-  ]) {
+  ])) {
     g.strokeStyle = c;
     g.lineWidth = w * k;
     g.setLineDash(dash);
@@ -522,10 +522,10 @@ const NAMES = {
 // the sign for what the pointer has caught, at q on the screen, with its name
 export function caught(g, q, K, k) {
   const r = 6 * k;
-  for (const [c, z] of [
+  for (const [c, z] of /** @type {any[][]} */ ([
     ['#fff', 5],
     [BLUE, 2.2],
-  ]) {
+  ])) {
     g.strokeStyle = c;
     g.lineWidth = z * k;
     g.beginPath();
@@ -667,10 +667,10 @@ export class Ruler {
     };
     const line = (s, dash) => {
         if (!s) return;
-        for (const [c, q] of [
+        for (const [c, q] of /** @type {any[][]} */ ([
           ['rgba(255,255,255,.85)', 5],
           [BLUE, 2],
-        ]) {
+        ])) {
           g.strokeStyle = c;
           g.lineWidth = q * k;
           g.setLineDash(dash && c === BLUE ? [5 * k, 5 * k] : []);

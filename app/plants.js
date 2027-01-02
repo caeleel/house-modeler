@@ -18,8 +18,8 @@ function picture(kind) {
     g.strokeStyle = grey(95);
     g.lineWidth = w;
     g.beginPath();
-    g.moveTo(...a);
-    g.quadraticCurveTo((a[0] + b[0]) / 2 + 0.02, (a[1] + b[1]) / 2, ...b);
+    g.moveTo(.../** @type {Vec2} */ (a));
+    g.quadraticCurveTo((a[0] + b[0]) / 2 + 0.02, (a[1] + b[1]) / 2, .../** @type {Vec2} */ (b));
     g.stroke();
   };
   const leaf = (x, y, a, l, w, v) => {
@@ -363,6 +363,7 @@ function picture(kind) {
   } // a round lobed leaf on its stalk
   if (kind === 'hand') {
     // fatsia: nine long fingers with wavy edges, cut deep, around the end of the stalk; pale ribs
+    /** @type {Vec2} */
     const hub = [0.5, 0.34],
       F = [];
     for (let k = -4; k <= 4; k++)

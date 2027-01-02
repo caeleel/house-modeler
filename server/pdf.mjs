@@ -158,7 +158,7 @@ export async function sheetGeometry(
       o = sheet?.origin,
       feet = !!(k && o),
       R = region || [0, 0, vp.width, vp.height],
-      hit = ([x0, y0, x1, y1]) =>
+      hit = (/** @type {number[]} */ [x0, y0, x1, y1]) =>
         Math.max(x0, x1) >= R[0] &&
         Math.min(x0, x1) <= R[2] &&
         Math.max(y0, y1) >= R[1] &&

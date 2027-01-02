@@ -407,7 +407,7 @@ export function draw(R, name) {
         vertexShader: V,
         fragmentShader: `precision highp float; precision highp int; in vec2 q; out vec4 o_;${NOISE}\n${body}`,
       });
-  const rt = new THREE.WebGLRenderTarget(...P.px, {
+  const rt = new THREE.WebGLRenderTarget(.../** @type {Vec2} */ (P.px), {
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,

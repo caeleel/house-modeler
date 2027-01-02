@@ -2,7 +2,7 @@
 const P2 = 2 * Math.PI,
   still = { solid: false };
 // a skin of turned or wavy rings: at(angle, row 0 to rows - 1, further in) -> [x, y, z], rows going up (or outward); cols = the angles; shade(i, j)
-const skin = ({ cloth }, { cols, rows, at, mat, shade, gap = 0.006 }) => {
+const skin = ({ cloth }, /** @type {any} */ { cols, rows, at, mat, shade, gap = 0.006 }) => {
   const grid = d => {
       const o = [];
       for (let j = 0; j < rows; j++)
@@ -223,7 +223,7 @@ const SKIRTS = [
   BOWL = { r: 0.56, z: -0.2, deep: 0.17 },
   LOW = BOWL.z - BOWL.deep;
 const skirt =
-  ([ri, zi, ro, zo, sway, turn, fall]) =>
+  (/** @type {number[]} */ [ri, zi, ro, zo, sway, turn, fall]) =>
   (a, s) => {
     const e = zo + sway * Math.sin(2 * a + turn) + 0.035 * Math.sin(3 * a + 0.6),
       o = ro + 0.045 * Math.sin(3 * a + turn * 1.7) - 0.03 * Math.cos(2 * a + turn);

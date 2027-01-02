@@ -28,6 +28,16 @@ const plain = lamps => lamps.map(({ at, r, h, rgb, dir, cone }) => ({ at, r, h, 
       [p.pos, p.nor, p.idx, p.weave].filter(ArrayBuffer.isView).map(a => a.buffer),
     );
 export class Light {
+  /** @type {any} */
+  onSay;
+  /** @type {any} */
+  onDropped;
+  /** @type {any} */
+  onAhead;
+  /** @type {any} */
+  evening;
+  /** @type {any} */
+  zone;
   constructor(onPicture, onFail) {
     this.onPicture = onPicture;
     this.onFail = onFail;
@@ -208,7 +218,7 @@ export class Light {
       was = this.done;
     this.whole = false;
     this.sky = { ...this.sky, on };
-    this.ready = new Promise(r => (this.done = r));
+    this.ready = new Promise(r => (this.done = () => r(undefined)));
     was?.();
     if (this.book) this.book.moved(moves);
     this.chip.postMessage({ t: 'move', bake: id, moves, on, later: this.evening?.() });
@@ -226,7 +236,7 @@ export class Light {
     this.began = performance.now();
     const id = ++this.want,
       was = this.done;
-    this.full = new Promise(r => (this.done = r));
+    this.full = new Promise(r => (this.done = () => r(undefined)));
     if (!quiet) this.ready = this.full;
     was?.();
     this.quiet = quiet;

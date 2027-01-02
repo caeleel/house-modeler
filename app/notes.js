@@ -34,10 +34,10 @@ function arrow(g, from, to, k = 1) {
   const a = Math.atan2(to[1] - from[1], to[0] - from[0]),
     h = 12 * k,
     base = [to[0] - Math.cos(a) * h * 0.8, to[1] - Math.sin(a) * h * 0.8];
-  for (const [c, w] of [
+  for (const [c, w] of /** @type {[string, number][]} */ ([
     ['rgba(255,255,255,.9)', 5 * k],
     [INK, 2 * k],
-  ]) {
+  ])) {
     g.strokeStyle = g.fillStyle = c;
     g.lineWidth = w;
     g.beginPath();

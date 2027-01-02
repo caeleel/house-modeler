@@ -83,7 +83,14 @@ export async function pageSize(d, n, turn = 0) {
     v = p.getViewport({ scale: 1, rotation: (p.rotate + turn) % 360 });
   return [v.width, v.height];
 }
-export async function renderRegion(d, n, [x0, y0, x1, y1], scale, turn = 0, dark = false) {
+export async function renderRegion(
+  d,
+  n,
+  /** @type {number[]} */ [x0, y0, x1, y1],
+  scale,
+  turn = 0,
+  dark = false,
+) {
   // dark: a DXF on black, in AutoCAD's own colors; turn: degrees clockwise; the region is in the turned sheet's units
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round((x1 - x0) * scale));
@@ -300,6 +307,32 @@ const inside2 = (P, [x, y]) => {
 };
 
 export class SheetView {
+  /** @type {any} */
+  dark;
+  /** @type {any} */
+  ondraw;
+  /** @type {any} */
+  d;
+  /** @type {any} */
+  notes;
+  /** @type {any} */
+  size;
+  /** @type {any} */
+  file;
+  /** @type {any} */
+  page;
+  /** @type {any} */
+  house;
+  /** @type {any} */
+  turn;
+  /** @type {any} */
+  overlay;
+  /** @type {any} */
+  model;
+  /** @type {any} */
+  sheet;
+  /** @type {any} */
+  editing;
   constructor(canvas, onChange) {
     this.c = canvas;
     this.on = onChange;

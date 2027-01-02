@@ -362,7 +362,7 @@ export function bundle(B) {
           !S.loading.size && L.whole && !L.waiting && !L.laying && S.baked?.h === S.wantLight;
         if (lit || now - moved > 120000) {
           clearInterval(t);
-          done();
+          done(undefined);
         }
       }, 150);
     }); // two minutes without any progress: better a house in poor light than none

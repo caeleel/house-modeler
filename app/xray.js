@@ -29,7 +29,7 @@ const ORDER = ['rafter studs', 'headers', 'blocking', 'plates', 'floor', 'studs'
 export const groupOf = m =>
   m.kind === 'stud for a wall that meets here'
     ? 'studs'
-    : ORDER.find(k => GROUPS.find(g => g[0] === k)[3].test(m.kind));
+    : ORDER.find(k => /** @type {RegExp} */ (GROUPS.find(g => g[0] === k)[3]).test(m.kind));
 
 export class Xray {
   constructor() {

@@ -694,7 +694,7 @@ function make(o) {
     P = [[0, 0, 0]],
     up = [-1],
     n = K.trunks || 1;
-  const kids0 = j => up.reduce((a, u) => a + (u === j), 0) - 1;
+  const kids0 = j => up.reduce((a, u) => a + Number(u === j), 0) - 1;
   if (fan.length) {
     const at = [];
     for (const [from, i, pts] of fan) {

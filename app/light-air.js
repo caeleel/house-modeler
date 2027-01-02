@@ -47,7 +47,9 @@ const CELL = 2,
 
 // now: { P, N, px, has (the nodes), img (the light) }; zone(x, y, z): which room a point is in, so that light does not pass walls
 export class Air {
-  constructor(now, zone = () => 0) {
+  /** @type {any} */
+  img;
+  constructor(now, zone = (_x, _y, _z) => 0) {
     this.now = now;
     this.zone = zone;
     this.cells = new Map();
@@ -98,7 +100,7 @@ export class Air {
   at(p, n, skip) {
     const { P, N, px, img } = this.now,
       H = halves(),
-      zone = this.zone(...p.map((v, k) => v + n[k] * 0.2)),
+      zone = this.zone(.../** @type {Vec3} */ (p.map((v, k) => v + n[k] * 0.2))),
       c = p.map(cellOf);
     for (const reach of [1, 2]) {
       const found = [];

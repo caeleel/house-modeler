@@ -146,7 +146,8 @@ const LABEL = '.step.tmp',
     }
   };
 // all that is not committed yet becomes one step, or only the files `of` accepts; `mine` = it is Claude's, whose own words win over `text`
-export const step = (d, text, { of, mine } = {}) => queue(() => keep(d, text, of, mine));
+export const step = (d, text, /** @type {any} */ { of, mine } = {}) =>
+  queue(() => keep(d, text, of, mine));
 async function keep(d, text, of, mine) {
   if (!own(d) || joining(d) || !branchOf(d)) return false;
   const l = (await unsaved(d)).filter(f => f !== LABEL && (!of || of(f))),
@@ -276,7 +277,7 @@ export async function history(d) {
     unsaved: changed.length,
     files: changed.slice(0, 40),
     now: changed.length ? null : last || null,
-    branches: branches.sort((a, b) => (b.name === main) - (a.name === main)),
+    branches: branches.sort((a, b) => Number(b.name === main) - Number(a.name === main)),
   };
 }
 
@@ -434,7 +435,7 @@ export async function fetchRepo({ url, branch }, to) {
       { env, timeout: 15 * 60000, maxBuffer: 1e7 },
       (e, _, err) =>
         !e
-          ? res()
+          ? res(undefined)
           : rej(
               Object.assign(
                 new Error(

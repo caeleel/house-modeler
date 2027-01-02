@@ -241,7 +241,7 @@ function chartsOf(p) {
       left = g.map((_, i) => i);
     while (left.length) {
       const q = [left.pop()],
-        o = [];
+        o = /** @type {any} */ ([]);
       while (q.length) {
         const A = q.pop(),
           a = bb[A];
@@ -311,7 +311,7 @@ function chartsOf(p) {
         b[3] = Math.max(b[3], y);
       }
     }
-    r.push({
+    /** @type {any[]} */ (r).push({
       p,
       tris: g,
       N: unit(g.reduce((s, T) => s.map((x, k) => x + T.N[k]), [0, 0, 0])),
@@ -1043,6 +1043,10 @@ function nearest(q, T) {
 
 // ---------- ray casting: a tree of boxes over triangles
 export class Rays {
+  /** @type {any} */
+  tops;
+  /** @type {any} */
+  sides;
   constructor(v) {
     const n = (this.n = v.length / 9);
     this.t = 0;
@@ -1865,6 +1869,7 @@ export class Solver {
       if (F[i]) for (let k = 0; k < 3; k++) S[i * 3 + k] = L.sun[k] * F[i];
     this.patch(S);
   }
+  /** @returns {any} on the chip (light-gpu.js) a promise */
   sunTo([x, y, z], samples) {
     // for each node: how much of the sun reaches it
     const { D } = this,
@@ -1912,6 +1917,7 @@ export class Solver {
     this.patch(Q);
     yield* this.milk();
   }
+  /** @returns {any} on the chip (light-gpu.js) a promise */
   lampTo(l) {
     // for each node: how much of this lamp it sees
     const { D } = this,
@@ -2108,6 +2114,7 @@ export class Solver {
     }
     this.patch(Q);
   }
+  /** @returns {any} on the chip (light-gpu.js) a promise */
   paneTo(far, close, mid, reach) {
     const { D } = this,
       { P, N, has } = D,
@@ -2344,6 +2351,7 @@ export class Solver {
     });
     return A;
   }
+  /** @returns {any} on the chip (light-gpu.js) a promise */
   blurTo(A, V, pass) {
     const { D, bad } = this,
       step = 1 << pass,

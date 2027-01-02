@@ -11,7 +11,7 @@ export function photoStudio(root) {
     line = Promise.resolve(),
     idle,
     wait = null,
-    mark = 0;
+    mark = '';
   const age = () => [src, exe].map(f => fs.statSync(f).mtimeMs).join();
   const stop = () => {
     p?.kill();
@@ -72,7 +72,7 @@ export function photoStudio(root) {
             const f = () => {
               c.stdin.off('drain', f);
               c.off('exit', f);
-              r();
+              r(undefined);
             };
             c.stdin.on('drain', f);
             c.on('exit', f);

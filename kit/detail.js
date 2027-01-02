@@ -408,7 +408,7 @@ export function compose(D) {
         { pen: 'thin' },
       );
     }, // countersunk, from a to its tip b
-    dim(a, b, { dir, off = 0.3, text, out, gap = 0.12 } = {}) {
+    dim(a, b, /** @type {any} */ { dir, off = 0.3, text, out, gap = 0.12 } = {}) {
       const A = P(a),
         B = P(b),
         v = (dir || (Math.abs(b[1] - a[1]) > Math.abs(b[0] - a[0]) ? 'v' : 'h')) === 'v',
@@ -446,7 +446,7 @@ export function compose(D) {
     arrow(...pts) {
       put({ t: 'leader', layer: 'notes', pts: pts.map(p => P(p).slice(0, 2)) });
     }, // an arrow by hand, its tip first, for a label that stands in the drawing
-    label(text, p, { h = TXT, align = 'c', bold } = {}) {
+    label(text, p, /** @type {any} */ { h = TXT, align = 'c', bold } = {}) {
       const [x, y] = P(p);
       text = caps(text);
       put({
@@ -627,7 +627,7 @@ export function compose(D) {
       });
     }),
     told = new Set();
-  const cross = (a, b, [x0, y0, x1, y1]) => {
+  const cross = (a, b, /** @type {number[]} */ [x0, y0, x1, y1]) => {
     let lo = 0,
       hi = 1;
     for (const [p, q, m, n] of [

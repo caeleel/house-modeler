@@ -54,7 +54,7 @@ const TERRACOTTA = {
   },
   DARK = { 'dark clay': { color: '#45474a', rough: 0.7, pattern: 'concrete', relief: 0.5 } };
 // the bed's bedding, from cloth.js: upper and under side of each piece
-const grid = ([nx, ny, b]) => {
+const grid = (/** @type {any[]} */ [nx, ny, b]) => {
   const s = atob(b),
     n = s.length / 2,
     o = new Array(n);
@@ -224,6 +224,7 @@ const towels = ({ cloth }, { n, w, d, t, seed = 1 }) => {
     }
     cloth({ grid: [ring.length, count, o], light, around: true, mat: 'white terry' });
   },
+  /** @type {Record<string, import('../types.d.ts').Material>} */
   TERRY = {
     'white terry': {
       color: '#fbfaf6',
@@ -367,7 +368,7 @@ const curve = P => x => {
   );
 }; // a smooth line through points
 // where the switches on a plate are, 46 mm apart, for `circuit`: n of them, then outlets, `all` places together; side = the plate lies on its side
-const paddles = (paddle, n, all, z, side, led = () => {}, rock = () => {}) => {
+const paddles = (paddle, n, all, z, side, led = _i => undefined, rock = _i => undefined) => {
   for (let i = 0; i < n; i++) {
     const x = ((i - (all - 1) / 2) * 46) / 304.8;
     paddle(i, side ? [0, -0.03, z + x] : [x, -0.03, z], led(i), rock(i));
@@ -466,7 +467,7 @@ const glazedPull = (
       const L = (line.length - 1) * s,
         i = Math.min(line.length - 2, Math.floor(L)),
         f = L - i,
-        get = ([r, d]) => {
+        get = (/** @type {number[]} */ [r, d]) => {
           const R = r < 0 ? -r * edge(t) : r;
           return [R * Math.cos(t), d, R * Math.sin(t)];
         },
@@ -665,7 +666,7 @@ const coralPull = (
   const G = [],
     L = [],
     uv = [],
-    put = ([x, d, z], to) =>
+    put = (/** @type {number[]} */ [x, d, z], to) =>
       to.push(
         X0 + (x * Math.cos(ro) - z * Math.sin(ro)) * big,
         -d * big,
@@ -953,6 +954,7 @@ const board = (kit, pull, list, cols) => {
   );
 };
 
+/** @type {Record<string, import('../types.d.ts').Asset>} */
 export const ASSETS = {
   // clumps placed by hand (x east, y north, z above the soil): a long low reach to one side, shorter and higher on the other, leaves at many heights, and one tuft standing out above the rest
   'spreading-manzanita': {
@@ -2167,7 +2169,7 @@ export const ASSETS = {
                 : P[i]) - forward;
         return [nx, ny, P];
       }; /* forward = how far mattress and bedding lie toward the foot, to make room for a headboard (.35 at most); the duvet's end is pressed in so that it stays on the platform */
-      const sewn = ([a, b], mat) => {
+      const sewn = (/** @type {any[]} */ [a, b], mat) => {
         cloth({ grid: slid(a), mat });
         cloth({ grid: slid(b), mat, flip: true });
       }; // the platform: a top, and on the open side two equal drawers from the foot to `to` (1.98 = clear of a nightstand 1' 6" deep), then a fixed panel
@@ -2839,10 +2841,10 @@ export const ASSETS = {
         const z = 1 + sy * 0.012,
           [p, q] = [at(-1, sy, z), at(1, sy, z)];
         bar(p, q, Y, Z, 0.036, 0.052, k++);
-        for (const [e, s] of [
+        for (const [e, s] of /** @type {[number[], number][]} */ ([
           [p, -1],
           [q, 1],
-        ])
+        ]))
           rod({
             from: e,
             to: [e[0] + s * 0.078, e[1], e[2]],
@@ -2855,10 +2857,10 @@ export const ASSETS = {
         const z = 0.4,
           [p, q] = [at(sx, -1, z), at(sx, 1, z)];
         bar(p, q, Z, X, 0.046, 0.034, k++);
-        for (const [e, s] of [
+        for (const [e, s] of /** @type {[number[], number][]} */ ([
           [p, -1],
           [q, 1],
-        ])
+        ]))
           rod({
             from: e,
             to: [e[0], e[1] + s * 0.079, e[2]],

@@ -244,6 +244,38 @@ const hashes = new WeakMap(),
   }; // a kept model brings the same arrays again
 
 export class Scene {
+  /** @type {Mirror} */
+  mirror;
+  /** @type {Pencil} */
+  pencil;
+  /** @type {Foliage} */
+  brush;
+  /** @type {Contact} */
+  contact;
+  /** @type {Xray} */
+  xray;
+  /** @type {Gleam} */
+  gleam;
+  /** @type {any} */
+  soil;
+  /** @type {any} */
+  onLamps;
+  /** @type {any} */
+  upTo;
+  /** @type {any} */
+  gone;
+  /** @type {string | null} what Move has in hand */
+  held;
+  /** @type {any} */
+  led;
+  /** @type {any} */
+  covered;
+  /** @type {any} */
+  ondraw;
+  /** @type {any} */
+  onlevel;
+  /** @type {any} */
+  clean;
   constructor(canvas, onChange) {
     this.canvas = canvas;
     this.onChange = onChange;
@@ -329,7 +361,9 @@ export class Scene {
     this.levels = new Map();
     this.dirty = true;
     this.roof = false;
-    this.orbit = new OrbitControls(new THREE.PerspectiveCamera(40, 1, 0.5, 2000), canvas);
+    this.orbit = /** @type {OrbitControls & { object: THREE.PerspectiveCamera }} */ (
+      new OrbitControls(new THREE.PerspectiveCamera(40, 1, 0.5, 2000), canvas)
+    );
     this.orbit.enabled = false;
     this.orbit.maxPolarAngle = 1.5;
     this.orbit.addEventListener('change', () => {
@@ -392,8 +426,11 @@ export class Scene {
     this.env = pm.fromScene(s).texture;
     pm.dispose();
   }
+  /** @returns {THREE.PerspectiveCamera} */
   get active() {
-    return this.mode === 'walk' ? this.cam : this.orbit.object;
+    return /** @type {THREE.PerspectiveCamera} */ (
+      this.mode === 'walk' ? this.cam : this.orbit.object
+    );
   }
   // once pictures have loaded, the light is worked out again: until then their surfaces bounce it as plain gray
   texture(m, house) {
@@ -408,12 +445,12 @@ export class Scene {
             const a = x.image.width / x.image.height;
             x.repeat.set(1 / (m.size || 1), a / (m.size || 1));
             this.dirty = true;
-            res();
+            res(undefined);
           },
           undefined,
           () => {
             console.warn('missing image', m.image);
-            res();
+            res(undefined);
           },
         );
       });
@@ -1342,10 +1379,10 @@ export class Scene {
     const I = this.tex.image,
       doors = [...(this.dyn?.values() || [])];
     if (soft && doors.some(d => d.going)) {
-      this.held = img;
+      this.owed = img;
       return;
     } // light for how a door stood before it moved on: what comes after it stops counts
-    this.held = null;
+    this.owed = null;
     this.fade = null;
     if (soft && I.data.length === img.length) {
       const from = I.data.slice();
@@ -1560,7 +1597,7 @@ export class Scene {
           1,
           2,
         ));
-        s.color.setRGB(...l.rgb);
+        s.color.setRGB(.../** @type {Vec3} */ (l.rgb));
         s.penumbra = 1 - Math.acos(l.cone[1]) / Math.acos(l.cone[0]);
         s.position.copy(T(l.at));
         s.target.position.copy(T(l.at.map((v, i) => v + l.dir[i])));
@@ -1611,7 +1648,8 @@ export class Scene {
       for (const t of [this.meterRT, null]) {
         R.setRenderTarget(t);
         for (const m of R.compile(this.scene, this.cam))
-          for (const p of R.properties.get(m).programs?.values() || []) made.add(p);
+          for (const p of /** @type {any} */ (R.properties.get(m)).programs?.values() || [])
+            made.add(p);
       }
     } finally {
       L.forEach((s, i) => (s.visible = was[i]));
@@ -1735,7 +1773,7 @@ export class Scene {
     const [r, h, b] = g.getImageData(0, 0, 1, 1).data;
     return linear(`rgb(${r},${h},${b})`);
   }
-  expose([e, r, g, b, k]) {
+  expose(/** @type {number[]} */ [e, r, g, b, k]) {
     this.R.toneMappingExposure = e;
     white.value.set(r, g, b);
     for (const [n, m] of this.mats || [])
@@ -1835,7 +1873,7 @@ export class Scene {
     const L = daylight(this.dir),
       px = this.skyTex.image.data;
     this.sun.intensity = 1;
-    this.sun.color.setRGB(...L.sun);
+    this.sun.color.setRGB(.../** @type {Vec3} */ (L.sun));
     this.sun.shadow.autoUpdate = L.sun[0] > 0 || !this.sun.shadow.map;
     /* black at night, but never taken away: another number of lights means new drawing programs for everything (`warm`) */ for (
       let j = 0;
@@ -1858,9 +1896,11 @@ export class Scene {
           c = L.sky([Math.cos(a) * q, Math.sin(a) * q, z]);
         for (let k = 0; k < 3; k++) E[k] += (c[k] * Math.PI) / n;
       }
-      this.plantLight.sky.value.set(...E);
+      this.plantLight.sky.value.set(.../** @type {Vec3} */ (E));
       this.plantLight.ground.value.set(
-        ...E.map((v, k) => (v + L.sun[k] * Math.max(0, up)) * [0.13, 0.15, 0.08][k]),
+        .../** @type {Vec3} */ (
+          E.map((v, k) => (v + L.sun[k] * Math.max(0, up)) * [0.13, 0.15, 0.08][k])
+        ),
       );
     }
     this.skyTex.needsUpdate = true;
@@ -1917,7 +1957,7 @@ export class Scene {
     this.dirty = true;
   }
   // paints the plants over a lifelike picture `img`, w x h, that is already on the 2D canvas g; `apart` = not the size and shape of the view. The live view lies hidden under it meanwhile
-  paintOver(g, img, cam, w, h, { apart = false, roof } = {}) {
+  paintOver(g, img, cam, w, h, /** @type {any} */ { apart = false, roof } = {}) {
     if (!this.foliageOn) return;
     const R = this.R,
       pr = R.getPixelRatio();
@@ -1972,9 +2012,11 @@ export class Scene {
   ) {
     const z = upTo && this.model.levels.find(l => l.id === upTo)?.z;
     fill.value.set(
-      ...(!roof && this.dir
-        ? [1, 0.97, 0.93].map(v => v * daylight(this.dir).sky([0, 0, 1])[1] * 1.7)
-        : [0, 0, 0]),
+      .../** @type {Vec3} */ (
+        !roof && this.dir
+          ? [1, 0.97, 0.93].map(v => v * daylight(this.dir).sky([0, 0, 1])[1] * 1.7)
+          : [0, 0, 0]
+      ),
     );
     for (const m of this.root.children) {
       const p = m.userData.part,
@@ -2007,8 +2049,8 @@ export class Scene {
           }
         if (!b.isEmpty()) {
           const l = new THREE.Box3Helper(b, 0x1769ff);
-          l.material.depthTest = false;
-          l.material.transparent = true;
+          /** @type {THREE.Material} */ (l.material).depthTest = false;
+          /** @type {THREE.Material} */ (l.material).transparent = true;
           this.edges.add(l);
         }
       } else
@@ -2193,8 +2235,11 @@ export class Scene {
       this.pitch = g.pitch + g.dp * k;
       this.aim();
     } else {
-      this.orbit.target.lerpVectors(...g.target, k);
-      this.orbit.object.position.lerpVectors(...g.eye, k);
+      this.orbit.target.lerpVectors(.../** @type {[THREE.Vector3, THREE.Vector3]} */ (g.target), k);
+      this.orbit.object.position.lerpVectors(
+        .../** @type {[THREE.Vector3, THREE.Vector3]} */ (g.eye),
+        k,
+      );
       this.orbit.update();
       this.dirty = true;
     }
@@ -3074,10 +3119,10 @@ export class Scene {
       this.moved = false;
       const known = this.ahead.end(),
         quick = this.shiftLight(),
-        held = this.held;
-      this.held = null;
+        owed = this.owed;
+      this.owed = null;
       if (!quick) this.relight();
-      else if (held && this.soft.whole && !this.soft.waiting) this.showLight(held, true);
+      else if (owed && this.soft.whole && !this.soft.waiting) this.showLight(owed, true);
       /* nothing newer comes */ else if (known) this.showLight(known, true);
     } else this.ahead.step();
     this.ahead.tick(t);
@@ -3087,9 +3132,10 @@ export class Scene {
     if (this.led) this.led(dt); /* a guest's view, moved by the host's (share.js) */
     else if (this.mode === 'walk' && !this.glide) {
       const K = this.keys,
-        f = (K.has('KeyW') || K.has('ArrowUp')) - (K.has('KeyS') || K.has('ArrowDown')),
-        r = K.has('KeyD') - K.has('KeyA'),
-        q = K.has('ArrowLeft') - K.has('ArrowRight');
+        on = (...keys) => Number(keys.some(k => K.has(k))),
+        f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'),
+        r = on('KeyD') - on('KeyA'),
+        q = on('ArrowLeft') - on('ArrowRight');
       if (q) {
         this.yaw += q * dt * 1.6;
         this.aim();
@@ -3294,7 +3340,7 @@ export class Scene {
       if (!this.canvas.hidden) this.draw();
     }
   }
-  async shot({ foliage, ...o }) {
+  async shot(/** @type {any} */ { foliage, ...o }) {
     const was = !!this.foliageOn;
     if (foliage === undefined || foliage === was) return this.picture(o);
     this.setFoliage(foliage);

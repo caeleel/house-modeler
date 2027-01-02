@@ -2,6 +2,26 @@
 const PAUSE = 1500, // ms without the user doing anything: building the house holds up the page for a moment
   MOST = 8; // pies, for the sake of memory
 export class Pies {
+  /** @type {any} */
+  store;
+  /** @type {any} */
+  say;
+  /** @type {any} */
+  scene;
+  /** @type {any} */
+  model;
+  /** @type {any} */
+  room;
+  /** @type {any} */
+  stamp;
+  /** @type {any} */
+  idle;
+  /** @type {any} */
+  log;
+  /** @type {any} */
+  build;
+  /** @type {any} */
+  choices;
   // on: { scene(), stamp() -> what the house is built with, choices(), model(), store, build(choices) -> model, idle() -> ms since the user did something, say }
   constructor(on) {
     Object.assign(this, on);
@@ -60,7 +80,9 @@ export class Pies {
           : 'Being prepared whenever you pause. Click to stop';
   }
   paint(k) {
-    for (const b of document.querySelectorAll('#options .pie'))
+    for (const b of /** @type {NodeListOf<HTMLElement>} */ (
+      document.querySelectorAll('#options .pie')
+    ))
       if (!k || b.dataset.pie === k) this.dress(b);
   }
   set(k, v) {

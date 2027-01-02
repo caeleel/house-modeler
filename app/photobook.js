@@ -5,7 +5,7 @@
 // Only while this tab is open in Walk, a slider at the right edge sets how high the camera stands, 6" to 12' above the floor; elsewhere the view goes back to eye height (user; `height` in main.js).
 import { folder } from './units.js';
 import { album } from './album.js';
-const $ = id => document.getElementById(id),
+const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id)),
   make = (tag, props, ...kids) => {
     const e = Object.assign(document.createElement(tag), props);
     e.append(...kids);
