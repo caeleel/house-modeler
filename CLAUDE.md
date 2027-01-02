@@ -123,5 +123,5 @@ What keeps merging easy:
 - In this file and in `.claude/rules/`, one sentence per line, for the same reason.
   They only get what you would otherwise get wrong; how a feature works and why, the user's wishes about it included, goes in a comment in its code (user).
   A new topic gets its own file there and a row in the table above.
-- New parts of the page go into a file of their own, not into `app/main.js`; take a piece out of it when you work on that piece anyway.
+- New parts of the page go into a file of their own, not into `app/main.js`, which only starts the page.
 - After a merge, run `npm run check` on `sample` and a real house and look at the page: two changes can merge cleanly and still not fit together.

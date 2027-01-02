@@ -1,4 +1,4 @@
-// npm run assets:pictures [-- id ...]: draws the pictures shown in the Library, those that are missing or the ones named. It uses the viewer page that is open in the user's browser, which is covered meanwhile (`asset_picture` in app/main.js): no second browser
+// npm run assets:pictures [-- id ...]: draws the pictures shown in the Library, those that are missing or the ones named. It uses the viewer page that is open in the user's browser, which is covered meanwhile (`asset_picture` in app/commands.js): no second browser
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';

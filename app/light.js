@@ -43,7 +43,7 @@ export class Light {
     this.onFail = onFail;
     this.chip = null;
     this.how = { why: '' };
-    /* who works the light out, and how long a new time of day last took: told to Claude (main.js) */ this.want =
+    /* who works the light out, and how long a new time of day last took: told to Claude (report.js) */ this.want =
       this.live = 0; // the newest light asked for, and the one that is showing: while a new one is laid out, the old one goes on
     this.able = new Promise(r => {
       if (!navigator.gpu || new URLSearchParams(location.search).has('nochip')) {

@@ -2030,7 +2030,7 @@ export class Scene {
     this.R.shadowMap.needsUpdate = true;
     this.dirty = true;
   }
-  // gone: things of the user's that were just taken away. They disappear at once, the model is built without them a little later (main.js)
+  // gone: things of the user's that were just taken away. They disappear at once, the model is built without them a little later (building.js)
   vanish(id, yes) {
     (this.gone ||= new Set())[yes ? 'add' : 'delete'](id);
     this.visible();

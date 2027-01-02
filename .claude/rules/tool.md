@@ -10,7 +10,11 @@ paths:
 
 Memory: this is what crashes the page on a Mac with 8 GB.
 Every edit loads the kit anew and the browser keeps the old copies for good, so nothing big may stay in a variable of a kit or house module (`grown` in `kit/trees.js` is shared and emptied for that reason).
-When the browser takes the graphics chip away, `graphicsLost` in `app/main.js` says so and loads the page again once it may.
+When the browser takes the graphics chip away, `graphicsLost` in `app/view.js` says so and loads the page again once it may.
+`app/main.js` only starts the page; its parts are files of their own, each with a line at its top saying what it holds.
+What they share (the open house, its model, what is showing) stands in `app/state.js`: read it by its name, change it with `put.name(value)`.
+These files import each other in circles, so at their top level they may use nothing of one another but functions written as `function`; `state.js` is always there first.
+A new file also goes in the list in `own` in `app/main.js`, or an edit to it does not load by itself.
 Make edits in few, whole steps: each one builds and lights the house again.
 An edit only redoes what it changed: when nothing but `placed.json`, `colors.json` and the like changed, the page builds with the code it has (`code` in `server/index.mjs`), and `setModel` keeps the shapes and materials that came out the same (`twin`, `stock`), so a material must follow from its definition alone: what is set on it later has to be set again after every edit.
 The `<viewer>` note says when an edit held the page up for more than a second, and where.

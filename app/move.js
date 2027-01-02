@@ -102,7 +102,7 @@ export class Mover {
     this.scene().held = null;
     this.redraw();
   }
-  // saved: where the file has it. The model is built again only once the thing is let go of (`hold` in main.js), so until then that can be elsewhere than `home`, where the model has it
+  // saved: where the file has it. The model is built again only once the thing is let go of (`hold` in building.js), so until then that can be elsewhere than `home`, where the model has it
   stands(p) {
     return (
       !!p &&

@@ -650,7 +650,7 @@ header .right {
   opacity: 1;
   color: #b4bab6;
 }
-/* what a photo will show, in the shape of its page (PLATE in main.js); the rest of the view is darkened */
+/* what a photo will show, in the shape of its page (PLATE in stills.js); the rest of the view is darkened */
 #height {
   position: absolute;
   right: 14px;
