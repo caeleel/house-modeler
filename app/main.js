@@ -17,6 +17,7 @@ import { picture, pagePicture, dxf, detailFile, DETAIL_CSS } from './details.js'
 import { SHEET as PAGE, pages as pagesOf } from '../kit/detail.js';
 import { photobook } from './photobook.js';
 import { loading, lightRing } from './loading.js';
+import { houses } from './home.js';
 import { bundle } from './share.js';
 import { bare, isStaged } from './staging.js';
 import { circuitOf, colorOf, feeding, placeName, wires } from './wiring.js';
@@ -497,8 +498,9 @@ function arrive() {
 // ---------- page furniture
 function paint() {
   if (!info) return;
-  $('title').textContent = info.title;
-  document.title = B ? info.title : `${info.title} · House modeler`;
+  const name = info.name || info.title; // as called on this computer (home.js); drawings are printed with the title
+  $('title').textContent = name;
+  document.title = B ? name : `${name} · House modeler`;
   const has = !!model?.walls.length;
   fileList();
   V.sheet = info.sheets[`${V.file}#${V.page}`];
@@ -2541,6 +2543,7 @@ $('pastx').onclick = () => {
   showPast(false);
   $('histbtn').focus();
 };
+const homes = houses($('list'), { api, open: id => (location.hash = id) });
 async function route() {
   const wait = loading();
   try {
@@ -2563,25 +2566,7 @@ async function enter(wait) {
     $('work').hidden = true;
     $('home').hidden = false;
     document.title = 'House modeler';
-    const l = await api('/api/houses');
-    $('list').replaceChildren(
-      ...l
-        .sort((a, b) => b.at - a.at)
-        .map(h => {
-          const li = document.createElement('li'),
-            b = document.createElement('button'),
-            s = document.createElement('span');
-          s.textContent = h.hasModel
-            ? 'Modelled'
-            : h.files.length
-              ? `${h.files.length} file${h.files.length > 1 ? 's' : ''}, not modelled yet`
-              : 'Empty';
-          b.append(h.title, s);
-          b.onclick = () => (location.hash = h.id);
-          li.append(b);
-          return li;
-        }),
-    );
+    homes(await api('/api/houses'));
     $('newname').focus();
     return push();
   }
@@ -2637,7 +2622,7 @@ async function enter(wait) {
     }
     hist.paint();
   }
-  wait.name(info.title);
+  wait.name(info.name);
   mode = store.get('mode') || (info.hasModel ? 'walk' : 'sheets');
   await rebuild();
   if (!model?.walls.length && mode !== 'build') mode = 'sheets';
@@ -4093,6 +4078,7 @@ const own = () =>
       'pies.js',
       'album.js',
       'loading.js',
+      'home.js',
       'floorplan.js',
       'front.js',
     ].map(f =>

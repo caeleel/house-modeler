@@ -138,6 +138,26 @@ const dirOf = id => {
   if (!fs.existsSync(d)) throw Object.assign(new Error(`no house called "${id}"`), { code: 404 });
   return d;
 };
+// what a house is called on this computer, where the user gave it another name than its title (app/home.js)
+const NAMES = path.join(root, '.viewer/names.json'),
+  named = (id, title) => {
+    const n = readJson(NAMES, {});
+    return { title, name: (Object.hasOwn(n, id) && n[id]) || title };
+  };
+function rename({ house, name }) {
+  dirOf(house);
+  const { title } = houseInfo(house),
+    n = readJson(NAMES, {}),
+    to = String(name || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+  if (!to || to === title) delete n[house];
+  else n[house] = to;
+  fs.mkdirSync(path.dirname(NAMES), { recursive: true });
+  fs.writeFileSync(NAMES, JSON.stringify(n, null, 1) + '\n');
+  return named(house, title);
+}
 const inOrder = l => l.filter(f => STILL.test(f)).sort((a, b) => when(a) - when(b)); // pictures taken out of a video
 function houseInfo(id) {
   const d = dirOf(id),
@@ -156,7 +176,7 @@ function houseInfo(id) {
     working = inside('working').map(f => `working/${f}`); // working: pictures Claude made to work from
   return {
     id,
-    title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id,
+    ...named(id, text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id),
     files,
     working,
     stills: Object.fromEntries(
@@ -246,7 +266,7 @@ async function houseThen(id, at) {
       : []; // git does not keep videos, so today's show there too
   return {
     id,
-    title: text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id,
+    ...named(id, text.match(/title:\s*(['"`])(.*?)\1/)?.[2] || id),
     files: [...new Set([...inside('reference'), ...films])].sort((a, b) =>
       a.localeCompare(b, undefined, { numeric: true }),
     ),
@@ -1114,6 +1134,7 @@ const API = {
   'GET /api/version': () => ({ app: 'house-modeler', version }),
   'GET /api/context': () => ({ text: contextText() }),
   'POST /api/houses': async q => create((await body(q)).title),
+  'POST /api/name': async q => rename(await body(q)),
   'POST /api/add': async q => addRepo(q, await body(q)),
   'POST /api/upload': upload,
   'POST /api/sheet': async q => saveSheet(await body(q)),
