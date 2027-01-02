@@ -68,3 +68,10 @@ Git ignores every house except the sample, so your plans and photos do not end u
 ## License
 
 [MIT](LICENSE)
+
+## Working on it together
+
+Work on a branch of your own and merge `main` into it often.
+Run `npm run format` before committing: the short lines it makes are what keeps merges easy.
+To have `git blame` skip the commit that formatted everything: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+What Claude needs to know is in `CLAUDE.md` and, by topic, in `.claude/rules/`, one sentence per line.
