@@ -757,6 +757,57 @@ header .right {
   background: var(--bg);
   border-radius: 10px;
 }
+#options .alt {
+  position: relative;
+  display: grid;
+}
+#options .alt > button:first-child {
+  padding-right: 34px;
+}
+#options .alts .pie {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  translate: 0 -50%;
+  padding: 4px;
+  line-height: 0;
+  opacity: 0.45;
+}
+#options .alts .pie:is(:hover, :focus-visible, [aria-checked='true']) {
+  opacity: 1;
+}
+.pie svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.pie[aria-checked='true'] {
+  --crust: #b9772c;
+}
+.pie[aria-checked='true'] svg {
+  stroke: var(--crust);
+}
+/* a ring as thick as it is wide, so that it fills slice by slice */
+.pie .fill {
+  stroke: #eab765;
+  stroke-width: 7.5;
+  stroke-dasharray: var(--part, 0) 1;
+  rotate: -90deg;
+  transform-origin: 10px 10px;
+  transform-box: view-box;
+  transition: stroke-dasharray 0.3s;
+}
+.pie:not([aria-checked='true']) .fill {
+  display: none;
+}
+.pie path {
+  stroke-width: 0.9;
+}
+.pie.done .tin {
+  stroke-width: 2.2;
+}
 #options .alts button {
   border-color: transparent;
   background: none;
@@ -991,6 +1042,30 @@ header .right {
 }
 #branches .ver small {
   color: var(--mute);
+}
+#worklog {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  pointer-events: none;
+  font:
+    12px/1.55 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  color: #fff;
+  text-shadow:
+    0 0 3px rgba(0, 0, 0, 0.75),
+    0 1px 2px rgba(0, 0, 0, 0.6);
+  white-space: pre;
+}
+#worklog div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#work.clean #worklog,
+#stage:not(:has(#view:not([hidden]))) #worklog {
+  display: none;
 }
 #oldbar {
   position: absolute;

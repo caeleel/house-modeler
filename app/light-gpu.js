@@ -18,7 +18,7 @@ import {
   pull,
 } from './light-core.js';
 import { gather, sameNode, uncovered } from './light-patch.js';
-import { halves } from './light-air.js';
+import { SEEN, halves } from './light-air.js';
 const v2 = a => `vec2f(${a.map(v => v.toFixed(6)).join()})`,
   v3 = a => `vec3f(${a.map(v => v.toFixed(6)).join()})`;
 const CODE = `
@@ -182,7 +182,6 @@ export class Chip {
 }
 const G = globalThis;
 const FEW = 4, // passes that tell how a door will change the light
-  SEEN = 61, // steps of a half float, 1024 to a stop: smaller differences are left out
   HALT = { message: 'something else is wanted' };
 const NOWHERE_NEAR = [1e7, 1e7, 1e7, 1e7, 1e7, 1e7];
 export class ChipSolver extends Solver {
@@ -213,7 +212,7 @@ export class ChipSolver extends Solver {
       4: load(pf),
       5: mk(n * RAYS * 4 * passes, U.STORAGE | U.COPY_SRC),
       6: mk(n * 12, U.STORAGE | U.COPY_SRC),
-      7: mk(n * 4, U.STORAGE | U.COPY_SRC),
+      7: mk(n * 4, U.STORAGE | U.COPY_SRC | U.COPY_DST),
       8: mk((n + SKY[0] * SKY[1] + 1) * 12, st),
       9: mk(n * 4, st),
     };
@@ -368,8 +367,8 @@ export class ChipSolver extends Solver {
     for (const b of [...Object.values(this.buf), this.back, this.side]) b?.destroy();
     this.side = null;
   }
-  // The first passes once more, in a copy, to try something out (`foresee`); off again
-  branch(k) {
+  // the rays of the first passes once more, to try something out on
+  copyRays(k) {
     const d = this.chip.d,
       size = this.D.n * RAYS * 4 * k;
     this.side ||= d.createBuffer({
@@ -379,6 +378,11 @@ export class ChipSolver extends Solver {
     const c = d.createCommandEncoder();
     c.copyBufferToBuffer(this.buf[5], 0, this.side, 0, size);
     d.queue.submit([c.finish()]);
+    return this.side;
+  }
+  // on with the copy (`foresee`); off again
+  branch(k) {
+    this.copyRays(k);
     this.main = this.buf[5];
     this.buf[5] = this.side;
     this.bind();
@@ -390,7 +394,7 @@ export class ChipSolver extends Solver {
     this.bind();
   }
   // How the light would be with a door the other way round, and back to how things are. Both are summed up from the same few passes: what grain they have is the same in both and drops out of the difference, which is all that is kept. moves, back: as for `shift`. Gives up when `halt` says that something else is wanted
-  async foresee({ moves, back, was = this.on, on }, L) {
+  async foresee({ moves, back, was = this.on, on, tell }, L) {
     const { D } = this,
       n = D.n,
       held = { ...this },
@@ -401,6 +405,7 @@ export class ChipSolver extends Solver {
     this.passes = this.passes.slice(0, FEW);
     this.dirt = [];
     try {
+      tell?.(0);
       if (!this.plain) {
         this.on = was;
         await this.solve(L);
@@ -413,7 +418,10 @@ export class ChipSolver extends Solver {
       this.branch(FEW);
       moved = true;
       this.shift(moves);
-      while (this.todo.length) await this.redo(this.todo.shift());
+      while (this.todo.length) {
+        await this.redo(this.todo.shift());
+        tell?.((FEW - this.todo.length) / (FEW + 1));
+      }
       this.on = on;
       await this.solve(L);
       B = await this.picture();
@@ -431,6 +439,8 @@ export class ChipSolver extends Solver {
         D.P.set(spots[0]);
         D.spot.set(spots[1]);
         this.sendNodes(true);
+        // nodes that a later door does not touch keep what stands there: left as tried out, the edge of a door turned black when another one moved
+        this.put(7, this.seen);
       }
     }
     if (!B || this.gone) return null;
@@ -453,6 +463,86 @@ export class ChipSolver extends Solver {
         return t;
       };
     return { idx, a: pick(A), b: pick(B) };
+  }
+  // A second solver beside this one, with the first few passes: whatever is done to it, this one stays as it is. It borrows the buffers that are written anew for every step
+  twin() {
+    const T = Object.create(Object.getPrototypeOf(this)),
+      own = new Map(),
+      not = new Set(['chip', 'buf', 'back', 'side', 'main', 'sets', 'halt', 'gone', 'plain']),
+      flat = new Set(['lit', 'old', 'glowed']), // what each lamp gives is never changed, only replaced
+      copy = v => {
+        if (!v || typeof v !== 'object') return v;
+        if (own.has(v)) return own.get(v);
+        let o;
+        if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) own.set(v, (o = v.slice(0)));
+        else if (Array.isArray(v)) {
+          own.set(v, (o = []));
+          v.forEach((x, i) => (o[i] = copy(x)));
+        } else if (v instanceof Map) {
+          own.set(v, (o = new Map()));
+          for (const [k, x] of v) o.set(k, copy(x));
+        } else {
+          own.set(v, (o = Object.create(Object.getPrototypeOf(v))));
+          for (const [k, x] of Object.entries(v)) o[k] = copy(x);
+        }
+        return o;
+      };
+    for (const [k, v] of Object.entries(this))
+      if (!not.has(k))
+        T[k] = !flat.has(k) ? copy(v) : Array.isArray(v) ? v.slice() : v && new Map(v);
+    T.chip = this.chip;
+    T.back = this.back;
+    T.halt = () => this.halt?.();
+    Object.defineProperty(T, 'gone', { get: () => this.gone });
+    const U = G.GPUBufferUsage,
+      mk = (size, more = 0) =>
+        this.chip.d.createBuffer({
+          size: Math.max(256, size),
+          usage: U.STORAGE | U.COPY_DST | more,
+        });
+    T.buf = {
+      ...this.buf,
+      3: mk(this.D.n * 64),
+      4: mk(this.paneRoom),
+      5: this.copyRays(FEW),
+      7: mk(this.D.n * 4, U.COPY_SRC),
+    };
+    T.borrows = true; // its scene, buffers 1 and 2, until `alter` makes its own
+    T.passes = T.passes.slice(0, FEW);
+    T.aimed = T.aimed.slice(0, FEW);
+    T.dirt = [];
+    T.bind();
+    T.put(4, T.panes());
+    T.put(7, T.seen);
+    T.sendNodes(true);
+    return T;
+  }
+  // The light as it is and as it would be after an edit (`patch`, as for `alter`), both from the first few passes as in `foresee`; null when something else is wanted
+  async attempt({ patch, was = this.on, on, tell }, L) {
+    const T = this.twin();
+    try {
+      T.on = was;
+      const A = await T.light(L);
+      this.lit = T.lit;
+      this.glowed = T.glowed;
+      tell?.(0.3);
+      T.alter(patch);
+      while (T.todo.length) {
+        await T.redo(T.todo.shift());
+        tell?.(0.3 + (0.5 * (FEW - T.todo.length)) / FEW);
+      }
+      T.on = on;
+      return { A, B: await T.light(L) };
+    } catch (e) {
+      if (e !== HALT) throw e;
+      return null;
+    } finally {
+      for (const k of T.borrows ? [3, 4, 7] : [1, 2, 3, 4, 7]) T.buf[k].destroy();
+    }
+  }
+  async light(L) {
+    await this.solve(L);
+    return this.picture();
   }
   scene() {
     // both trees of boxes one after the other, with their triangles in the order of the boxes
@@ -787,7 +877,8 @@ export class ChipSolver extends Solver {
     }
     if (!dirt.length) dirt.push(NOWHERE_NEAR);
     /* something that stops no ray, such as a `thin` rim: only its own nodes are new. Without any box all rays would be traced */ this.tidy();
-    for (const k of [1, 2]) this.buf[k].destroy();
+    if (!this.borrows) for (const k of [1, 2]) this.buf[k].destroy();
+    this.borrows = false;
     const { boxes, tris, glass } = this.scene(),
       U = G.GPUBufferUsage,
       q = this.chip.d;
@@ -1021,7 +1112,7 @@ export class ChipSolver extends Solver {
     this.sendNodes(true);
   }
   async stats() {
-    const s = await this.read(7, this.D.n, Uint32Array);
+    const s = (this.seen = await this.read(7, this.D.n, Uint32Array));
     this.add(
       0,
       true,
@@ -1092,16 +1183,22 @@ if (
     fresh = false,
     asked = [],
     ahead = [],
+    tries = [], // edits to look at beforehand (pies.js)
     busy = false,
     moves = [],
     spent = null, // milliseconds an edit takes, for the `<viewer>` note: taking it in (alter), tracing (rays), adding up (sum); nodes that started anew
     rest = false,
-    later = [];
+    later = [],
+    doors = 0; // asked for in `ahead`, all together
+  // what goes on, for worklog.js
+  const tell = (job, text, part, end) => postMessage({ t: 'say', job, text, part, end });
   const send = async (s, id, extra, opts) => {
     s.on = extra.on || on;
     const t = performance.now();
+    tell('sum', 'adding up the light', 0);
     await s.solve(daylight(extra.dir || dir), opts);
     const img = await s.picture();
+    tell('sum', 'adding up the light', 1);
     if (extra.spent) extra.spent.sum = performance.now() - t;
     if (s === S) postMessage({ bake: id, img, passes: s.passes.length, ...extra }, [img.buffer]);
     if (s.old && !s.todo.length)
@@ -1115,7 +1212,11 @@ if (
     s.lit ||= [];
     const l = later.findIndex((v, i) => v && !s.lit[i]);
     if (l >= 0) {
+      const all = later.filter(Boolean).length,
+        left = () => later.filter((v, i) => v && !s.lit[i]).length;
+      tell('lamps', 'lamps for the evening', (all - left()) / all);
       s.lit[l] = await s.lampTo(l);
+      tell('lamps', 'lamps for the evening', (all - left()) / all);
       return true;
     }
     const key = later.map(String).join();
@@ -1166,14 +1267,18 @@ if (
         try {
           if (s.todo.length) {
             const t = performance.now();
+            tell('rays', 'light around what moved', 1 - s.todo.length / s.passes.length);
             await s.redo(s.todo.shift());
+            tell('rays', 'light around what moved', 1 - s.todo.length / s.passes.length);
             if (spent) spent.rays += performance.now() - t;
             if (!s.todo.length) {
               fresh = true;
               if (!moves.length && s.passes.length < passes) await send(s, id, { final: false });
             }
           } else if (!s.passes.length) {
+            tell('trace', 'following the light', 0);
             await s.trace(0);
+            tell('trace', 'following the light', 1 / passes);
             fresh = true;
           } else if (asked.length) {
             const q = asked.shift(),
@@ -1190,6 +1295,7 @@ if (
             await new Promise(r => setTimeout(r, 0));
           } else if (s.passes.length < passes) {
             await s.trace(s.passes.length);
+            tell('trace', 'following the light', s.passes.length / passes);
             fresh = true;
             if ([2, 5].includes(s.passes.length)) {
               await send(s, id, { final: false });
@@ -1198,11 +1304,29 @@ if (
             fresh = false;
             await send(s, id, { final: true, spent });
             spent = null;
-          } else if (ahead.length) {
-            const j = ahead.shift();
+          } else if (tries.length) {
+            const j = tries.shift();
             s.halt = () => moves.length || sun !== null || asked.length || rest || s !== S;
-            const r = await s.foresee({ ...j, was: on }, daylight(dir));
+            const r = await s.attempt(
+              { patch: j.patch, was: on, on: j.on, tell: part => tell('pie', j.text, part) },
+              daylight(dir),
+            );
             s.halt = null;
+            if (!ahead.length) {
+              s.side?.destroy();
+              s.side = null;
+            }
+            postMessage({ t: 'tried', id: j.id, ...r }, r ? [r.A.buffer, r.B.buffer] : []);
+          } else if (ahead.length) {
+            const j = ahead.shift(),
+              text = `preparing ${j.door} (${doors - ahead.length}/${doors})`;
+            s.halt = () => moves.length || sun !== null || asked.length || rest || s !== S;
+            const r = await s.foresee(
+              { ...j, was: on, tell: part => tell('door', text, part) },
+              daylight(dir),
+            );
+            s.halt = null;
+            tell('door', text, 1, r ? undefined : 'put off');
             if (r && id === bake)
               postMessage({
                 t: 'ahead',
@@ -1218,9 +1342,17 @@ if (
               s.side = null;
             }
           } else if (await s.refine()) {
+            tell(
+              'aim',
+              'light from the windows, finer',
+              s.aimed.filter((a, p) => p && a === s.aim).length / (s.aimed.length - 1),
+            );
             s.plain = null;
             if (!s.aimed.some((a, p) => p && a !== s.aim)) fresh = true;
-          } else if (!(await ready(s))) break;
+          } else if (!(await ready(s))) {
+            tell('', 'all ready');
+            break;
+          }
         } catch (e) {
           if (s === S) throw e;
         }
@@ -1246,15 +1378,26 @@ if (
       }
       return postMessage({ t: 'open', ok: !!chip });
     }
+    const off = () => {
+      for (const j of tries) postMessage({ t: 'tried', id: j.id });
+      tries = [];
+    };
     if (m.t === 'stop') {
+      off();
       S?.free();
       S = null;
       return;
     }
     if (m.t === 'ahead') {
       ahead = m.list;
+      doors = ahead.length;
       return work();
     }
+    if (m.t === 'try') {
+      tries.push(m);
+      return work();
+    }
+    off();
     ahead = [];
     if (S) S.plain = null;
     if (m.t === 'rest') {

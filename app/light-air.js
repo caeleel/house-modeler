@@ -16,6 +16,26 @@ export const toHalf = v => {
   const e = Math.min(15, Math.floor(Math.log2(v)));
   return Math.min(0x7bff, ((e + 15) << 10) + Math.round((v / 2 ** e - 1) * 1024));
 };
+// what a spot that shows v will show when it goes from x to y by a rougher reckoning: light that comes in is added, light that goes takes its share
+export const becomes = (v, x, y) => (y > x ? v + y - x : (v * y) / Math.max(x, 1e-5));
+// The picture of the light after an edit that was tried out (`attempt` in light-gpu.js). img, o: as it is, and its nodes; A, B: before and after, rougher; g: the nodes then. What stays keeps its fine light and only takes the difference
+export function carry(img, A, B, o, g) {
+  const out = B.slice(),
+    H = halves();
+  for (let i = 0; i < g.px.length; i++) {
+    const p = g.px[i];
+    if (p === NOWHERE || o.px[i] !== p || o.has[i] !== g.has[i]) continue;
+    let same = true;
+    for (let k = i * 3; k < i * 3 + 3; k++) if (Math.abs(o.P[k] - g.P[k]) > 1e-3) same = false;
+    if (!same) continue;
+    for (let q = p * 4; q < p * 4 + 3; q++)
+      out[q] = Math.abs(A[q] - B[q]) > SEEN ? toHalf(becomes(H[img[q]], H[A[q]], H[B[q]])) : img[q];
+  }
+  return out;
+}
+// steps of a half float, 1024 to a stop: smaller differences do not count
+export const SEEN = 61;
+const NOWHERE = 0xffffffff;
 const DARK = 0.1,
   DIM = 0.4,
   // ms at most for each of the two jobs below, as they hold up the page: what is left over gets a plainer answer
@@ -73,23 +93,6 @@ export class Air {
       this.zones.set(i, (z = this.zone(at(0), at(1), at(2))));
     }
     return z;
-  }
-  // the nodes in the box around these points
-  within(pos) {
-    const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9],
-      { P } = this.now,
-      out = [];
-    for (let i = 0; i < pos.length; i++) {
-      b[i % 3] = Math.min(b[i % 3], pos[i] - 0.03);
-      b[(i % 3) + 3] = Math.max(b[(i % 3) + 3], pos[i] + 0.03);
-    }
-    const c = b.map(cellOf);
-    for (let x = c[0]; x <= c[3]; x++)
-      for (let y = c[1]; y <= c[4]; y++)
-        for (let z = c[2]; z <= c[5]; z++)
-          for (const i of this.cells.get(keyOf(x, y, z)) || [])
-            if ([0, 1, 2].every(k => P[i * 3 + k] > b[k] && P[i * 3 + k] < b[k + 3])) out.push(i);
-    return out;
   }
   // the light at p for a surface facing n, or null where there is nothing around to judge by. skip: nodes that do not count
   at(p, n, skip) {

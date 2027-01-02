@@ -19,6 +19,8 @@ import { photobook } from './photobook.js';
 import { bundle } from './share.js';
 import { bare, isStaged } from './staging.js';
 import { circuitOf, colorOf, feeding, placeName, wires } from './wiring.js';
+import { Pies } from './pies.js';
+import { WorkLog } from './worklog.js';
 import { GROUPS as WOOD, PIPES, groupOf } from './xray.js';
 import { describe, fits, lengthOf } from '../kit/framing.js';
 const B = globalThis.BUNDLE ? bundle(globalThis.BUNDLE) : null; // set only in a bundle made by share/build.mjs: one house with a host and guests, without Claude, plans and lists
@@ -71,6 +73,7 @@ const box = B ? B.box : localStorage,
     },
     set: (k, v) => (box[`hm:${house}:${k}`] = JSON.stringify(v)),
   };
+const log = new WorkLog($('worklog'));
 const say = (t, label, act, warn) => {
   $('status').textContent = t;
   $('status').classList.toggle('warn', !!warn);
@@ -220,6 +223,38 @@ const kindOf = () =>
 // While the user is moving something, the house is not built again: its pieces already stand where they were put, and the file has the new place. Only when they select something else, leave the view or need a true picture (`letGo`) is it built, once for all those moves (user). held = the thing's id
 // Something taken away disappears at once, and the house is built without it when the user pauses (`later`)
 const models = new Models(); // the last few, for flipping back
+// what the house on show was built with, to build it with other choices in the same way. full: every choice as it stood, also those that were left at their standard
+let oven = null;
+const likeOf = (run, given) =>
+  JSON.stringify({
+    ...given,
+    choices: Object.entries({
+      ...(oven?.run === run ? oven.full : {}),
+      ...given.choices,
+    }).sort(),
+  });
+function buildWith(choices) {
+  const { run, make } = oven,
+    given = { ...oven.given, choices },
+    like = likeOf(run, given);
+  let m = models.get(run, like);
+  if (!m) {
+    m = make(given);
+    models.put(run, like, m);
+  }
+  return m;
+}
+const pies = new Pies({
+  scene: () => (in3d() && !P?.on && !held && !later && !error ? S : null),
+  choices: () => choices,
+  model: () => (oven ? model : null),
+  store,
+  build: buildWith,
+  idle: () => performance.now() - stirred,
+  room: n => (models.most = n),
+  say: t => say(t),
+  log: m => log.say(m),
+});
 let held = null,
   ran = 0,
   later = 0,
@@ -318,13 +353,11 @@ function rebuild() {
             placed: info.placed || [],
             colors: info.colors || {},
           },
-          run = `${folder(h)} ${from}`,
-          like = JSON.stringify({ ...given, choices: Object.entries(choices).sort() });
-        m = models.get(run, like);
-        if (!m) {
-          m = lib.build(made.default, given);
-          models.put(run, like, m);
-        }
+          run = `${folder(h)} ${from}`;
+        if (oven?.run !== run) oven = null;
+        oven = { run, full: oven?.full, given, make: g => kit.build(made.default, g) };
+        m = buildWith(choices);
+        oven.full = Object.fromEntries(m.options.map(o => [o.id, o.chosen]));
         lap();
       } catch (e) {
         err =
@@ -362,6 +395,9 @@ function rebuild() {
         S.setModel(shownModel(), h);
         S.soft.how.edit = { load: T[1] - T[0], build: T[2] - T[1], scene: performance.now() - t0 };
         S.timed = true;
+        log.say({
+          text: `house built in ${((T[2] - T[0] + performance.now() - t0) / 1000).toFixed(1)} s`,
+        });
         /* how long an edit held the page up: told to Claude */ $('wirebtn').hidden =
           !m.circuits.length;
         $('xraybtn').hidden = !!B || !m.framing.members.length;
@@ -589,7 +625,9 @@ function paint() {
             x.setAttribute('aria-pressed', v.name === o.chosen);
             if (v.rejected) x.title = `Rejected: ${v.rejected}`;
             x.onclick = () => choose(o.id, v.name);
-            return x;
+            const row = el('div', '', 'alt');
+            row.append(x, pies.button(o, v));
+            return row;
           }),
       );
       g.append(h, a);
@@ -2048,6 +2086,13 @@ function foliage(on) {
   $('paintbtn').setAttribute('aria-checked', on);
 }
 $('paintbtn').onclick = () => foliage(!S.foliageOn); // painted plants (foliage.js)
+function logging(on) {
+  log.show(on);
+  box.hmLog = on ? '1' : '';
+  $('logbtn').setAttribute('aria-checked', on);
+}
+$('logbtn').onclick = () => logging(!log.on); // what goes on in the background (worklog.js)
+logging(box.hmLog === '1');
 // only the picture: everything else goes, and the button too until the mouse moves
 let rest = 0;
 const clean = on => {
@@ -2607,6 +2652,10 @@ function setup3d() {
     made = new Scene($('view'), () => {
       report();
     });
+    made.soft.onSay = m => {
+      log.say(m);
+      if (m.job === 'pie') pies.progress(m.part);
+    };
   } catch (e) {
     graphicsLost();
     throw e;
@@ -3935,6 +3984,12 @@ const own = () =>
       'plants.js',
       'foliage.js',
       'mirror.js',
+      'ahead.js',
+      'keep.js',
+      'light-air.js',
+      'light-patch.js',
+      'worklog.js',
+      'pies.js',
     ].map(f =>
       fetch(`/app/${f}`).then(r => {
         if (!r.ok) throw 0;

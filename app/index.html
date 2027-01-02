@@ -204,6 +204,7 @@
               <path d="M12.5 1v23M1 12.5h23" /></svg
           ></i>
         </div>
+        <div id="worklog" aria-hidden="true" hidden></div>
         <div id="oldbar" role="status" hidden>
           <span id="oldtext"></span><button id="oldnow" class="primary">Back to now</button
           ><button id="oldbranch">Start a branch here</button>
@@ -495,6 +496,17 @@
                 ><button
                   type="button"
                   id="pencilbtn"
+                  class="switch"
+                  role="switch"
+                  aria-checked="false"
+                ></button></label
+              ><label title="What the page is working on, in the corner of the view"
+                ><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3.5 5h17v14h-17zM7 9.5l3 2.5-3 2.5M12 15h5" /></svg
+                ><span>Background work</span
+                ><button
+                  type="button"
+                  id="logbtn"
                   class="switch"
                   role="switch"
                   aria-checked="false"

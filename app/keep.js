@@ -93,6 +93,9 @@ export class Lights {
     });
     if (this.list.length > this.most) this.list.shift();
   }
+  has(h, sky) {
+    return this.list.some(e => e.h === h && e.sky === JSON.stringify(sky));
+  }
   take(h, sky) {
     const i = this.list.findIndex(e => e.h === h && e.sky === JSON.stringify(sky));
     if (i < 0) return null;

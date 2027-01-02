@@ -1,7 +1,7 @@
 // The page's side of the soft light: lays out the grids, runs the workers, and hands back a picture of the light for the surfaces.
 import { BUDGET, lampList } from './light-core.js';
 import { Book } from './light-patch.js';
-import { Air, guess } from './light-air.js';
+import { Air, carry, guess } from './light-air.js';
 const CHIP = 160000,
   MOST = 174000, // with the room for later edits; 32 rays of 4 bytes and 16 passes for each must stay under 400 MB
   CHIP_PASSES = 16; // nodes and passes when the graphics chip does the work (light-gpu.js)
@@ -13,6 +13,20 @@ const transfer = d => [
     [...Object.values(d), ...Object.values(d.solid)].filter(ArrayBuffer.isView).map(a => a.buffer),
   ),
 ];
+// as they go to a worker
+const plain = lamps => lamps.map(({ at, r, h, rgb, dir, cone }) => ({ at, r, h, rgb, dir, cone })),
+  typed = parts =>
+    parts.map(p => ({
+      ...p,
+      pos: new Float32Array(p.pos),
+      nor: new Float32Array(p.nor),
+      idx: new Uint32Array(p.idx),
+      weave: p.weave ? new Float32Array(p.weave) : null,
+    })),
+  buffersOf = parts =>
+    parts.flatMap(p =>
+      [p.pos, p.nor, p.idx, p.weave].filter(ArrayBuffer.isView).map(a => a.buffer),
+    );
 export class Light {
   constructor(onPicture, onFail) {
     this.onPicture = onPicture;
@@ -61,6 +75,11 @@ export class Light {
           return end(m.ok);
         }
         if (m.t === 'fail') return this.fail(m.why);
+        if (m.t === 'say') return this.onSay?.(m);
+        if (m.t === 'tried') {
+          this.tried.get(m.id)?.(m);
+          return this.tried.delete(m.id);
+        }
         if (m.t === 'ahead') {
           if (m.bake === this.live && !this.waiting) this.onAhead?.(m);
           return;
@@ -76,6 +95,8 @@ export class Light {
     this.workers = [];
     this.sunId = 0;
     this.onces = new Map();
+    this.tried = new Map();
+    this.trials = 0;
     this.ready = this.full = Promise.resolve();
     this.owed = null;
     this.quiet = false; // see `restore`
@@ -120,6 +141,8 @@ export class Light {
     }
   }
   stop() {
+    for (const [, f] of this.tried || []) f({});
+    this.tried?.clear();
     this.chip?.postMessage({ t: 'stop' });
     for (const w of this.workers) w.terminate();
     this.workers = [];
@@ -211,30 +234,26 @@ export class Light {
     this.next = {
       id,
       show,
-      lamps: lamps.map(({ at, r, h, rgb, dir, cone }) => ({ at, r, h, rgb, dir, cone })),
+      lamps: plain(lamps),
       parts,
     };
     this.lay();
   }
   lay() {
     // one at a time, and only the newest that waits
-    if (this.laying || !this.next) return;
+    if (this.laying || this.drafting || !this.next) return;
     const { id, show, lamps, parts, full } = (this.last = this.next);
     this.next = null;
     this.laying = true;
+    this.onSay?.({ job: 'lay', text: 'laying out the light', part: 0 });
     const plan = !full && this.chip && this.book ? this.book.plan(parts, lamps) : null,
-      sent = (plan ? plan.add.map(i => parts[i]) : parts).map(p => ({
-        ...p,
-        pos: new Float32Array(p.pos),
-        nor: new Float32Array(p.nor),
-        idx: new Uint32Array(p.idx),
-        weave: p.weave ? new Float32Array(p.weave) : null,
-      }));
+      sent = typed(plan ? plan.add.map(i => parts[i]) : parts);
     const w = (this.prep ||= new Worker(new URL('./light-prep.js', import.meta.url), {
       type: 'module',
     }));
     const end = m => {
       this.laying = false;
+      this.onSay?.({ job: 'lay', text: 'laying out the light', part: 1 });
       if (m.why) {
         console.error('light:', m.why);
         if (id === this.want) this.done();
@@ -258,12 +277,62 @@ export class Light {
         ? { scale: this.book.scale }
         : { most: MOST };
     w.postMessage({ id, parts: sent, budget: this.chip ? CHIP : BUDGET, lamps, more }, [
-      ...new Set(
-        sent.flatMap(p =>
-          [p.pos, p.nor, p.idx, p.weave].filter(ArrayBuffer.isView).map(a => a.buffer),
-        ),
-      ),
+      ...new Set(buffersOf(sent)),
     ]);
+  }
+  // Light for an edit that is not on show (pies.js), from a trial beside what goes on. parts, lamps, on: as for `bake`. What `lights` keeps of it, `{ big: true }` when all would have to be laid out anew, or null when something came between
+  async trial(parts, lamps, on, text) {
+    const { book, live, now, sky } = this,
+      held = () => this.live === live && this.book === book && !this.waiting && !this.owed;
+    if (!this.chip || this.solver !== this.chip || !book || !now?.done || this.laying || this.next)
+      return null;
+    const plan = book.plan(parts, lamps);
+    if (!plan) return { big: true };
+    const img = now.img.slice();
+    let made = {};
+    if (plan.add.length) {
+      const sent = typed(plan.add.map(i => parts[i])),
+        w = (this.prep ||= new Worker(new URL('./light-prep.js', import.meta.url), {
+          type: 'module',
+        }));
+      this.drafting = true;
+      made = await new Promise(f => {
+        w.onmessage = ({ data }) => f(data);
+        w.onerror = () => {
+          this.prep.terminate();
+          this.prep = null;
+          f({ why: 'the layout worker stopped' });
+        };
+        w.postMessage(
+          { id: 0, parts: sent, budget: CHIP, lamps: plain(lamps), more: { scale: book.scale } },
+          [...new Set(buffersOf(sent))],
+        );
+      });
+      this.drafting = false;
+      this.lay(); /* an edit may have been waiting */
+    }
+    if (made.why || !held()) return null;
+    const turned = book.turn(plan, parts, made);
+    if (!turned) return { big: true };
+    const { msg, book: next } = turned,
+      id = ++this.trials,
+      r = await new Promise(f => {
+        this.tried.set(id, f);
+        this.chip.postMessage(
+          { t: 'try', id, on, text, patch: { ...msg, lamps: lampList(lamps) } },
+          msg.data ? transfer(msg.data) : [],
+        );
+      });
+    if (!r.A || !held() || this.sky !== sky) return null;
+    return {
+      ...next.shown(),
+      now: {
+        ...next.now,
+        img: carry(img, r.A, r.B, now, next.now),
+        passes: this.passes,
+        done: true,
+      },
+    };
   }
   // all anew: there is no room left for a change, or the solver lost its thread
   redo(last) {
