@@ -1,8 +1,10 @@
 # House modeler
 
 A local tool for turning plans, elevations and photos into a walkable 3D model.
-The user is not an architect: use plain words, and give dimensions as feet and inches.
-They look at http://localhost:5180 and talk to you here.
+The tool is made for architects (user): use the usual terms of the trade, and explain them only when asked.
+About the tool's own code, use plain words.
+Give dimensions as feet and inches.
+The user looks at http://localhost:5180 and talks to you here.
 
 ## How you see what they see
 

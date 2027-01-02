@@ -15,6 +15,8 @@ Make edits in few, whole steps: each one builds and lights the house again.
 An edit only redoes what it changed: when nothing but `placed.json`, `colors.json` and the like changed, the page builds with the code it has (`code` in `server/index.mjs`), and `setModel` keeps the shapes and materials that came out the same (`twin`, `stock`), so a material must follow from its definition alone: what is set on it later has to be set again after every edit.
 The `<viewer>` note says when an edit held the page up for more than a second, and where.
 
+`npm run rules` opens a page of its own (`rules/`, port 5190, only on this computer) where the user keeps `CLAUDE.md` and these files short.
+
 There are no unit tests, on purpose: they caught almost nothing, so do not write any.
 Check a change with `npm run check -- <house>` (the model check; do `sample` too after a change to the kit) and by looking at pictures.
 `npm run test:flow` (whole flow in a browser over MCP; uses port 5199 and a temporary house) is heavy: run it only when the user asks.

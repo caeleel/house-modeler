@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>What Claude is told</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#f7f6f3, #1b1b1a);
+        --card: light-dark(#fff, #252523);
+        --ink: light-dark(#262522, #e9e7e1);
+        --dim: light-dark(#6d6a63, #a19d94);
+        --line: light-dark(#dfdcd4, #3a3936);
+        --on: light-dark(#e9efe6, #2f3a2c);
+        --warn: light-dark(#9a4a12, #eda56c);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        height: 100vh;
+        display: grid;
+        grid-template: auto 1fr / 300px 1fr;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.5 system-ui, sans-serif;
+      }
+      header {
+        grid-column: 1 / -1;
+        display: flex;
+        gap: 24px;
+        align-items: center;
+        padding: 12px 20px;
+        border-bottom: 1px solid var(--line);
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0;
+      }
+      #sum {
+        flex: 1;
+        color: var(--dim);
+      }
+      nav,
+      main {
+        overflow: auto;
+        padding: 12px;
+      }
+      nav {
+        border-right: 1px solid var(--line);
+      }
+      main {
+        padding: 16px 24px 90px;
+      }
+      h2 {
+        font-size: 12px;
+        color: var(--dim);
+        margin: 16px 8px 4px;
+        font-weight: 600;
+      }
+      button,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 4px 10px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid #5b8a4f;
+        outline-offset: 1px;
+      }
+      nav button {
+        display: flex;
+        width: 100%;
+        gap: 8px;
+        text-align: left;
+        background: none;
+        border-color: transparent;
+      }
+      nav button[aria-current='true'] {
+        background: var(--on);
+      }
+      nav span:first-child {
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      .num {
+        color: var(--dim);
+        font-variant-numeric: tabular-nums;
+      }
+      .warn {
+        color: var(--warn);
+      }
+      .top {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      .top h3 {
+        flex: 1;
+        margin: 0;
+        font-size: 16px;
+      }
+      .about {
+        color: var(--dim);
+        max-width: 90ch;
+        margin: 0 0 12px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 20px minmax(0, 90ch);
+        position: relative;
+        gap: 10px;
+        padding: 6px 8px;
+        border-radius: 6px;
+      }
+      .row:hover,
+      .row:focus-within {
+        background: var(--card);
+      }
+      .row .do {
+        visibility: hidden;
+        position: absolute;
+        right: 8px;
+        top: 4px;
+        display: flex;
+        gap: 6px;
+        align-items: start;
+      }
+      .row:hover .do,
+      .row:focus-within .do {
+        visibility: visible;
+      }
+      .row p {
+        margin: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .row.heading p {
+        font-weight: 650;
+        margin-top: 10px;
+      }
+      .row small {
+        display: block;
+      }
+      .row textarea {
+        width: 100%;
+        min-height: 120px;
+        font: 13px/1.5 ui-monospace, monospace;
+      }
+      .wish {
+        color: light-dark(#3d6b31, #a5cf98);
+      }
+      #tray {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 14px;
+        box-shadow: 0 4px 18px #0003;
+      }
+      #tray[hidden] {
+        display: none;
+      }
+      #say {
+        color: var(--warn);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>What Claude is told</h1>
+      <div id="sum"></div>
+      <span id="say" role="status"></span>
+      <button id="undo">Undo</button>
+    </header>
+    <nav id="list"></nav>
+    <main id="main"></main>
+    <div id="tray" hidden>
+      <span id="count"></span>
+      <button id="copy">Copy a request for Claude</button>
+      <button id="none">Clear</button>
+    </div>
+    <script type="module" src="/page.js"></script>
+  </body>
+</html>

@@ -8,6 +8,7 @@
     "setup:photo": "render/setup.sh",
     "password": "node server/password.mjs",
     "check": "node server/check.mjs",
+    "rules": "node rules/server.mjs",
     "format": "prettier --write . --log-level warn",
     "bundle": "node share/build.mjs",
     "assets:cloth": "node kit/assets/cloth.mjs",
