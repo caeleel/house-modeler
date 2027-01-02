@@ -37,7 +37,7 @@ A kept light (`app/keep.js`) shows while the solver rests where it was; it catch
 A door that only opens or closes is quick on the chip (1 to 2 s): the grids stay, those on its pieces move along (`shiftLight` in `app/scene.js`, `shift` and `redo` in `app/light-gpu.js`), and only rays and lamplight that cross the boxes where it was or is are worked out again.
 That gives the same light as doing it all, not an approximation, so keep it exact: compare with a full calculation after a change there.
 A door that moves before its light is known keeps the light it had, and faces that were shut in borrow a lit place (`lift`); before the new light fades in they get what they show in their own place (`keepShown`), so nothing jumps.
-The room changes along with the door (user: it came far too late): in quiet moments the solver works out the light with each door within 16 ft the other way round (those one looks at first), lamps that go with the door included, and only the difference is kept (`app/ahead.js`, `foresee` in `app/light-gpu.js`).
+The room changes along with the door (user: it came far too late): in quiet moments the solver works out the light with each door the other way round (those nearby that one looks at first, far ones last), lamps that go with the door included, and only the difference is kept (`app/ahead.js`, `foresee` in `app/light-gpu.js`).
 It does so in a copy of the first 4 passes, against the same 4 as things are, so their grain drops out; afterwards the solver must be exactly as before.
 It gives up at once when anything else is wanted.
 That goes for the chip's buffers too: what it says about covered nodes (buffer 7) was once left as tried out, and a door's edge turned black as soon as another door moved; so test with a second door, not only the one that was prepared.
@@ -48,7 +48,8 @@ The result goes where flipping back looks (`Lights` and `Models` in `app/keep.js
 Everything hangs on `lightAside` in `app/scene.js` giving the same number `h` as `relight` will: what light depends on belongs in `lightParts`, which both use.
 Another choice, hour, lamp or door means baking again; a choice that would need a whole new layout only gets its house built.
 The worker says what it is doing (`tell` in `app/light-gpu.js`), which Background work in View options lists in a corner of the view (`app/worklog.js`); give new background work a line there.
-Another time of day or an edit makes what is known useless, another door only less exact.
+What was found is kept for each state of the house by itself (`Store` in `app/ahead.js`, 64 MB, the one not used for longest goes first): its pieces, sun and lamps, and the other doors. So going back to a state needs nothing prepared again (user).
+In a state not seen before, what is known from another one is used meanwhile, with the same sun and lamps and when 90 % of the surfaces are still there, and worked out anew for the 6 nearest doors. An edit lays out some grids elsewhere in the picture: `moved` finds them by name.
 A new time of day is quick because what each ray meets stays the same; a door changes that.
 Glass doors keep being aimed at where they stood when the grids were laid out; if one stood open then, moving it lays everything out anew.
 Small pieces (under 5") and thick cloth are given to the light with far fewer triangles (`plain` in `app/light-core.js`); what one sees keeps every detail.

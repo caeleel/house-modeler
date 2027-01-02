@@ -2,11 +2,12 @@
 const PAUSE = 1500, // ms without the user doing anything: building the house holds up the page for a moment
   MOST = 8; // pies, for the sake of memory
 export class Pies {
-  // on: { scene(), choices(), model(), store, build(choices) -> model, idle() -> ms since the user did something, say }
+  // on: { scene(), stamp() -> what the house is built with, choices(), model(), store, build(choices) -> model, idle() -> ms since the user did something, say }
   constructor(on) {
     Object.assign(this, on);
     this.state = new Map(); // `option|alternative` -> { part, big }
     this.token = '';
+    this.seen = new Map(); // state of the house -> pie -> the light it needs: { h, sky, big }. Coming back to one, what is still kept is ready at once
     this.busy = null;
     setInterval(() => this.tick(), 400);
   }
@@ -75,13 +76,13 @@ export class Pies {
       model = this.model();
     if (this.busy || !S || !model || document.hidden) return;
     const l = this.list,
-      room = 4 + l.length;
+      room = l.length ? Math.min(14, 4 + 2 * l.length) : 4; // the neighbors of two states, to go to and fro
     this.room(room);
     S.lights.most = room;
     if (!l.length) return;
     const now = JSON.stringify([
       S.house,
-      S.built,
+      this.stamp(),
       S.dir,
       S.lampsOn(),
       [...S.dyn.values()].map(d => this.round(S.open.get(d.d.door) ?? d.d.open)),
@@ -90,6 +91,12 @@ export class Pies {
       // another house, hour, door or choice: what is ready for that is looked up again
       this.token = now;
       this.state.clear();
+      const was = this.seen.get(now) || new Map();
+      this.seen.delete(now);
+      this.seen.set(now, was);
+      if (this.seen.size > 30) this.seen.delete(this.seen.keys().next().value);
+      for (const [k, v] of was)
+        if (v.big || S.lights.has(v.h, v.sky)) this.state.set(k, { part: 1, big: v.big });
       this.paint();
     }
     const opts = new Map(model.options.filter(o => !o.decided).map(o => [o.id, o]));
@@ -135,16 +142,19 @@ export class Pies {
       this.log({ job: 'pie', text, part: 1, end: 'its pictures are not loaded, show it once' });
       return this.set(k, { part: 1, big: true });
     }
+    const note = big => this.seen.get(token)?.set(k, { h: a.h, sky: a.sky, big });
     if (!S.lights.has(a.h, a.sky)) {
       const t = await S.soft.trial(a.parts, a.lamps, a.sky.on, text);
       if (!t) return this.off(k, text);
       if (t.big) {
         this.log({ job: 'pie', text, part: 1, end: 'too big a change for its light' });
+        note(true);
         return this.set(k, { part: 1, big: true });
       }
       const { now, luv, uid, first } = t;
       S.lights.put({ h: a.h, sky: a.sky, baked: { ...a.kept, luv, uid, first }, now });
     }
+    note(false);
     tell(1);
     if (this.list.includes(k)) this.set(k, { part: 1 });
   }

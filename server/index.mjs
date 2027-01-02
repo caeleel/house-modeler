@@ -1025,7 +1025,7 @@ function contextText() {
   const ah = s.light?.ahead;
   if (ah?.all)
     L.push(
-      `What a door will do to the light is known for ${ah.known} of ${ah.all} doors.${ah.last ? ` Last moved: ${ah.last.door}, ${ah.last.known ? 'known beforehand' : 'NOT known beforehand'}.` : ''}`,
+      `What a door will do to the light is known for ${ah.known} of ${ah.all} doors${ah.kept ? ` (${ah.kept} results kept)` : ''}.${ah.last ? ` Last moved: ${ah.last.door}, ${ah.last.known ? 'known beforehand' : 'NOT known beforehand'}.` : ''}`,
     );
   const li = s.light,
     took = Math.max(li?.sun || 0, li?.wait || 0);

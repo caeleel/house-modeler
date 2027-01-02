@@ -259,6 +259,7 @@ export class Scene {
     this.soft.zone = (x, y, z) => this.roomAt([x, y, z])?.id ?? '';
     this.ahead = new Ahead(this);
     this.soft.onAhead = m => this.ahead.got(m);
+    this.soft.onDropped = () => this.ahead.dropped();
     this.soft.evening = () => (this.model ? this.lampsOn([0, 0, -1]) : []);
     /* what will be lit after dark, to get that ready beforehand */ this.plantLight = {
       sky: { value: new THREE.Vector3() },

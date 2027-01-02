@@ -80,6 +80,7 @@ export class Light {
           this.tried.get(m.id)?.(m);
           return this.tried.delete(m.id);
         }
+        if (m.t === 'dropped') return this.onDropped?.();
         if (m.t === 'ahead') {
           if (m.bake === this.live && !this.waiting) this.onAhead?.(m);
           return;

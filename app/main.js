@@ -244,7 +244,17 @@ function buildWith(choices) {
   }
   return m;
 }
+let stamped = { built: -1, run: '', like: '' };
 const pies = new Pies({
+  stamp: () => {
+    if (stamped.built !== S.built || stamped.run !== oven.run)
+      stamped = {
+        built: S.built,
+        run: oven.run,
+        like: `${oven.run} ${likeOf(oven.run, { ...oven.given, choices })}`,
+      };
+    return stamped.like;
+  },
   scene: () => (in3d() && !P?.on && !held && !later && !error ? S : null),
   choices: () => choices,
   model: () => (oven ? model : null),

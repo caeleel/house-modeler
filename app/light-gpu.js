@@ -1327,6 +1327,7 @@ if (
             );
             s.halt = null;
             tell('door', text, 1, r ? undefined : 'put off');
+            if (!r) postMessage({ t: 'dropped' });
             if (r && id === bake)
               postMessage({
                 t: 'ahead',
@@ -1398,6 +1399,7 @@ if (
       return work();
     }
     off();
+    if (ahead.length) postMessage({ t: 'dropped' });
     ahead = [];
     if (S) S.plain = null;
     if (m.t === 'rest') {
