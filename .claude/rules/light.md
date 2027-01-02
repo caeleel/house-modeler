@@ -1,7 +1,7 @@
 ---
 paths:
   - 'app/light*.js'
-  - 'app/{ahead,keep,pies,worklog,mirror}.js'
+  - 'app/{ahead,keep,pies,worklog,mirror,gleam}.js'
   - 'kit/lamps.js'
   - 'houses/*/lights.json'
 ---

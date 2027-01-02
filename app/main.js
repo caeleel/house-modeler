@@ -405,6 +405,7 @@ function rebuild() {
         const t0 = performance.now();
         S.foliageOn = !!store.get('painted');
         $('paintbtn').setAttribute('aria-checked', S.foliageOn);
+        contact(store.get('contact') ?? true);
         S.setModel(shownModel(), h);
         S.soft.how.edit = { load: T[1] - T[0], build: T[2] - T[1], scene: performance.now() - t0 };
         S.timed = true;
@@ -2131,6 +2132,12 @@ function foliage(on) {
   $('paintbtn').setAttribute('aria-checked', on);
 }
 $('paintbtn').onclick = () => foliage(!S.foliageOn); // painted plants (foliage.js)
+function contact(on) {
+  S?.setContact(on);
+  store.set('contact', !!on);
+  $('contactbtn').setAttribute('aria-checked', !!on);
+}
+$('contactbtn').onclick = () => contact(!S?.contactOn); // contact shadows (contact.js)
 function logging(on) {
   log.show(on);
   box.hmLog = on ? '1' : '';
@@ -3993,6 +4000,7 @@ if (B) {
     stage: on => setStaging(on, false),
     pencil,
     foliage,
+    contact,
     marks: () => marks,
     mark: m => {
       marks = m;
@@ -4070,6 +4078,8 @@ const own = () =>
       'plants.js',
       'foliage.js',
       'mirror.js',
+      'contact.js',
+      'gleam.js',
       'ahead.js',
       'keep.js',
       'light-air.js',

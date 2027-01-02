@@ -6,6 +6,8 @@ import { aim3, centersOf, edgesOf } from './measure.js';
 import { Xray } from './xray.js';
 import { Pencil } from './pencil.js';
 import { Foliage, loose } from './foliage.js';
+import { Contact } from './contact.js';
+import { Gleam, gleam, gleaming, shines } from './gleam.js';
 import { Mirror, mir, polish } from './mirror.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Light } from './light.js';
@@ -177,7 +179,7 @@ const clearGlass = o => {
   return o;
 };
 // shade: what the pencil view (pencil.js) reads in the picture's alpha: 1.25 = a lampshade or something fluffy, such as a towel, which get the lightest lines, 1.6 = other cloth
-const lit = (o, x, shade, shiny) => {
+const lit = (o, x, shade, shiny, metal) => {
   const pol = shiny ? polish(shiny) : null;
   o.onBeforeCompile = s => {
     s.uniforms.white = white;
@@ -199,10 +201,17 @@ const lit = (o, x, shade, shiny) => {
       s.fragmentShader =
         pol.head + s.fragmentShader.replace('#include <aomap_fragment>', m => `${pol.code}\n${m}`);
     }
+    if (metal) {
+      Object.assign(s.uniforms, gleam);
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <common>',
+        m => `${m}\n${gleaming.head}`,
+      );
+    }
     s.fragmentShader =
       'uniform vec3 white, fill; uniform float mark; varying vec3 vLent;\n' +
       s.fragmentShader
-        .replace('#include <lights_fragment_maps>', LIT)
+        .replace('#include <lights_fragment_maps>', () => LIT + (metal ? gleaming.code : ''))
         .replace(
           '#include <tonemapping_fragment>',
           shade
@@ -211,7 +220,11 @@ const lit = (o, x, shade, shiny) => {
         );
   };
   o.customProgramCacheKey = () =>
-    'lit' + (shade ? ` shade ${shade}` : '') + (shiny ? ` polished ${shiny}` : '') + (x?.key || '');
+    'lit' +
+    (shade ? ` shade ${shade}` : '') +
+    (shiny ? ` polished ${shiny}` : '') +
+    (metal ? ' gleam' : '') +
+    (x?.key || '');
   return o;
 };
 const linear = hex => {
@@ -461,7 +474,7 @@ export class Scene {
     if (m.lamp) o.color.set('#f6f5f2');
     /* a bulb that is off is white, whatever the color of its light */ o.shadowSide =
       THREE.DoubleSide;
-    o.envMap = this.env;
+    if (!shines(m)) o.envMap = this.env;
     if (m.opacity < 0.5) o.color.multiplyScalar(0.1);
     lit(
       o,
@@ -476,6 +489,7 @@ export class Scene {
               ? 'lawn'
               : 0,
       m.polished,
+      shines(m),
     );
     o.userData.polished = !!m.polished;
     if (m.clear) clearGlass(o);
@@ -1554,10 +1568,11 @@ export class Scene {
         s.shadow.mapSize.setScalar(1024);
         s.shadow.camera.near = 0.04;
         s.shadow.camera.far = 60;
-        s.shadow.bias =
-          -0.0001; /* counts in the shadow map's own depth: times distance squared over near, so -.0006 left out shadows within 3" of what casts them, 4 ft from the lamp */
-        s.shadow.normalBias = 0.03;
-        /* less of either leaves fine stripes on walls lit at a slant */ s.shadow.radius = 2;
+        // counts in the shadow map's own depth, so what it skips grows with the distance squared: at 10 ft from the lamp 1/4", while -.0001 left out everything within 3", and cups cast the shadow of their rim alone, a ring (user)
+        s.shadow.bias = -0.00001;
+        // feet; less leaves fine stripes on walls lit at a slant, the more so the wider the beam, as its shadow is coarser
+        s.shadow.normalBias = Math.max(0.03, 0.032 * Math.tan(s.angle));
+        s.shadow.radius = 2;
         s.visible = false;
         const f = new THREE.SpotLight(0xffffff, s.intensity * 0.14, 6, s.angle, 1, 1.4);
         f.color.copy(s.color);
@@ -1728,22 +1743,45 @@ export class Scene {
   }
   // exposure: set by the time of day (and by day lower outdoors than in), as on a camera left alone, so that a lamp makes a room brighter instead of everything else darker (user). What is in view only nudges it. Indoors, light tinted by wood and walls is partly balanced out too. Returns [exposure, red, green, blue, what glass reflects]: outdoors the sky, indoors only the light of the room, or a shower door would lay a gray haze over the tile behind it
   meter(cam) {
+    this.meterShot(cam);
+    this.R.readRenderTargetPixels(this.meterRT, 0, 0, 48, 30, this.meterPx);
+    return this.meterRead(cam, this.meterPx);
+  }
+  meterShot(cam) {
     mir.mirrorOn.value = 0;
     const R = this.R,
       k = this.lines.visible;
     this.lines.visible = false;
     R.setRenderTarget(this.meterRT);
     R.render(this.scene, cam);
-    R.readRenderTargetPixels(this.meterRT, 0, 0, 48, 30, this.meterPx);
     R.setRenderTarget(null);
     this.lines.visible = k;
+  }
+  // the same without waiting for the graphics chip, for the live view: reading at once held up one frame ten times a second, and walking went in waves (user)
+  async meterSoon(cam) {
+    if (this.metering) return;
+    this.metering = true;
+    const model = this.model,
+      at = cam.clone();
+    try {
+      this.meterShot(cam);
+      const px = new Float32Array(48 * 30 * 4);
+      await this.R.readRenderTargetPixelsAsync(this.meterRT, 0, 0, 48, 30, px);
+      if (this.model === model && !this.xrayOn)
+        this.goal = this.meterRead(at, px, cam !== this.orbit.object);
+    } catch {
+      /* the chip was taken away: the next one comes with the next picture */
+    } finally {
+      this.metering = false;
+    }
+  }
+  meterRead(cam, p, walk = cam !== this.orbit.object) {
     let s = 0,
       w = 0;
     const c = [0, 0, 0];
     for (let y = 0; y < 30; y++)
       for (let x = 0; x < 48; x++) {
         const i = (y * 48 + x) * 4,
-          p = this.meterPx,
           l = p[i] * 0.21 + p[i + 1] * 0.72 + p[i + 2] * 0.07,
           q = 1.2 - Math.hypot(x / 24 - 1, y / 15 - 1) * 0.6;
         if (!(l >= 0)) continue;
@@ -1751,7 +1789,7 @@ export class Scene {
         w += q;
         for (let k = 0; k < 3; k++) c[k] += (p[i + k] / (l + 0.02)) * q;
       }
-    const inside = cam !== this.orbit.object && this.roomAt(H(cam.position)),
+    const inside = walk && this.roomAt(H(cam.position)),
       g = balance(
         c.map(v => Math.max(0.2, v / w)),
         inside ? 0.55 : 0.12,
@@ -1850,21 +1888,33 @@ export class Scene {
         floors,
         this.lines,
         this.root.children.filter(m => m.userData.part?.kind === 'wall' && !m.material.transparent),
+        this.root.children,
       );
     const by = pencil
       ? (this.pencil ||= new Pencil())
       : this.foliageOn
         ? (this.brush ||= new Foliage())
         : null;
-    if (by)
-      by.draw(
-        this.R,
-        this.scene,
-        cam,
-        this.lines,
-        [...this.mats.values()].filter(o => o.alphaToCoverage),
-      );
-    else this.R.render(this.scene, cam);
+    const shade = this.contactOn && !pencil && (this.contact ||= new Contact());
+    shade && shade.ready(this.R, this.scene, this.root, cam);
+    try {
+      if (by)
+        by.draw(
+          this.R,
+          this.scene,
+          cam,
+          this.lines,
+          [...this.mats.values()].filter(o => o.alphaToCoverage),
+        );
+      else this.R.render(this.scene, cam);
+    } finally {
+      shade && shade.done();
+    }
+  }
+  setContact(on) {
+    this.contactOn = !!on;
+    if (!on) this.contact?.free();
+    this.dirty = true;
   }
   // paints the plants over a lifelike picture `img`, w x h, that is already on the 2D canvas g; `apart` = not the size and shape of the view. The live view lies hidden under it meanwhile
   paintOver(g, img, cam, w, h, { apart = false, roof } = {}) {
@@ -3073,9 +3123,14 @@ export class Scene {
         if (this.perch) F = top;
         if (was && z - F > 1.2) this.air = true;
       } // perch: standing on something that is not a floor, such as a roof
+      // frames come at uneven times, but are shown evenly: each step takes the average of the last ones, and what that leaves over little by little
       if (f || r) {
+        const even = this.pace ? this.pace.even + (dt - this.pace.even) * 0.12 : dt,
+          owed = (this.pace?.owed || 0) + dt - even,
+          go = even + owed * 0.1;
+        this.pace = { even, owed: owed * 0.9 };
         const v =
-            ((K.has('ShiftLeft') || K.has('ShiftRight') ? 11 : low ? 2.5 : 5.5) * dt) /
+            ((K.has('ShiftLeft') || K.has('ShiftRight') ? 11 : low ? 2.5 : 5.5) * go) /
             Math.hypot(f, r),
           sx = -Math.sin(this.yaw) * f + Math.cos(this.yaw) * r,
           sy = Math.cos(this.yaw) * f + Math.sin(this.yaw) * r;
@@ -3088,7 +3143,7 @@ export class Scene {
         this.pos[1] = y;
         this.aim();
         this.onChange();
-      }
+      } else this.pace = null;
       if (rise) {
         const go = LIFT * dt,
           d = this.through ? null : this.plumb(1, go + 0.5);
@@ -3114,15 +3169,41 @@ export class Scene {
       return;
     } // a photo is on top
     if (this.xrayOn) this.goal = null;
-    else if (this.dirty && t - this.meterAt > 100) {
+    else if (this.dirty && t - this.meterAt > 200) {
       this.meterAt = t;
-      this.goal = this.meter(this.active);
+      this.meterSoon(this.active);
     }
     if (this.goal && this.expo && this.goal.some((v, i) => Math.abs(v / this.expo[i] - 1) > 0.01)) {
       this.expo = this.expo.map((v, i) => v * (this.goal[i] / v) ** (1 - Math.exp(-dt * 4)));
       this.dirty = true;
     }
     if (this.dirty) this.draw();
+    else if (this.mode === 'walk' && this.warmed && !this.fade && !this.pencilOn && !this.keys.size)
+      this.reflect(dt, t);
+  }
+  // what metal mirrors (gleam.js), a little per frame while nothing moves. Waits until the light has come to rest
+  reflect(dt, t) {
+    const key = this.gleamKey();
+    if (this.gleamWas !== key) {
+      this.gleamWas = key;
+      this.gleamAt = t;
+    }
+    if (t - this.gleamAt < 300) return;
+    mir.mirrorOn.value = 0;
+    this.gleam ||= new Gleam(this.R);
+    this.gleam.house(this.model);
+    const fresh = this.gleam.step(this.scene, this.root, this.dome, key, this.roomAt(this.pos)?.id);
+    if (this.gleam.ease(dt) || fresh) this.dirty = true;
+  }
+  gleamKey() {
+    return [
+      this.house,
+      this.built,
+      this.lit,
+      this.dir,
+      this.lampsOn().join(),
+      [...this.dyn.values()].map(d => +d.t.toFixed(2)),
+    ].join('|');
   }
   resize() {
     const w = this.canvas.clientWidth,
@@ -3284,6 +3365,15 @@ export class Scene {
     this.R.setPixelRatio(1);
     this.R.setSize(width, height, false);
     this.dome.position.copy(cam.position);
+    const near =
+      this.warmed && !pencil && roof !== false && this.mode === 'walk' && this.roomAt(eye)?.id;
+    if (near) {
+      mir.mirrorOn.value = 0;
+      this.gleam ||= new Gleam(this.R);
+      this.gleam.house(this.model);
+      this.gleam.now(this.scene, this.root, this.dome, this.gleamKey(), near);
+      this.dome.position.copy(cam.position);
+    }
     this.expose(this.meter(cam));
     this.paint(cam, pencil);
     const url = this.canvas.toDataURL('image/jpeg', 0.88),

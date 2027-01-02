@@ -1625,6 +1625,46 @@ export class Tracer {
 }
 
 // ---------- adding up the light
+// The brightest surfaces that are not milky, put together by the thing they belong to: the round reflector of one can light is many small grids, which used to take all the places there are, and a chance ray into one left out lit up a whole drawer
+function things({ part, P }, lit) {
+  const all = [];
+  for (const l of lit) {
+    const at = [0, 1, 2].map(k => P[l.f * 3 + k]),
+      t = all.find(t => t.part === part[l.c] && Math.hypot(...t.at.map((v, k) => v - at[k])) < 1.5);
+    if (t) t.of.push(l);
+    else all.push({ part: part[l.c], at, of: [l] });
+  }
+  for (const t of all) t.glare = t.of.reduce((s, l) => s + l.glare, 0);
+  return all;
+}
+// What such a thing throws to and fro inside itself is known as well: in a chrome reflector that is as much again. An estimate without what stands in the way, such as the bulb. Chance rays add what is missing, but only a little of it (`known`): one of them must neither light up a surface nor, where the estimate is too high, blacken it
+function echo({ P, N, area, rgb, has }, of) {
+  const l = of.flatMap(({ c, f, e, B }) =>
+      Array.from({ length: e - f }, (_, k) => ({ c, i: f + k, B, k: k * 3 })).filter(
+        q => has[q.i] && area[q.i],
+      ),
+    ),
+    first = l.map(q => [0, 1, 2].map(k => q.B[q.k + k])),
+    share = l.map(a =>
+      l.map(b => {
+        const d = [0, 1, 2].map(k => P[b.i * 3 + k] - P[a.i * 3 + k]),
+          far = Math.hypot(...d) || 1e-6,
+          to = i => (d[0] * N[i * 3] + d[1] * N[i * 3 + 1] + d[2] * N[i * 3 + 2]) / far,
+          x = to(a.i),
+          y = -to(b.i);
+        return x > 0 && y > 0 ? (x * y * area[b.i]) / (PI * far * far + area[b.i]) : 0;
+      }),
+    );
+  let now = first;
+  for (let round = 0; round < 8; round++)
+    now = l.map((a, i) =>
+      first[i].map(
+        (v, k) => v + rgb[a.c * 3 + k] * share[i].reduce((s, g, j) => s + g * now[j][k], 0),
+      ),
+    );
+  l.forEach((q, i) => q.B.set(now[i], q.k));
+}
+
 // The rules are written as generators that ask for the heavy steps by name (`yield ['sunTo', ...]`): here the processor answers them, in light-gpu.js the graphics chip does. So there is one set of rules for both
 export const SUNS = [
   [0, 0],
@@ -1852,6 +1892,7 @@ export class Solver {
       m = (D.lamps?.length || 0) / LAMP;
     Q.fill(0);
     this.own = null;
+    this.known = [];
     if (!m) return;
     this.lit ||= [];
     for (let l = 0; l < m; l++) {
@@ -1999,25 +2040,38 @@ export class Solver {
     }
     // the milky ones, and the few that glare most, such as the channel of a light strip: a chance ray that hits one of those leaves a bright spot
     const most = Math.max(0, ...lit.filter(l => l.milky).map(l => l.flux)),
-      hot = lit
-        .filter(l => !l.milky && l.glare > 0.01)
+      hot = things(
+        D,
+        lit.filter(l => !l.milky && l.glare > 0.01),
+      )
         .sort((a, b) => b.glare - a.glare)
         .slice(0, 5);
-    lit = [...lit.filter(l => l.milky && l.flux > 0.02 && l.flux > most * 0.03), ...hot];
+    for (const t of hot)
+      // every one of its nodes with every other: only for small things
+      if (t.of.length > 1 && t.of.reduce((s, l) => s + l.e - l.f, 0) < 400) {
+        echo(D, t.of);
+        for (const { f, e } of t.of) this.known.push([f, e]);
+      }
+    lit = [
+      ...lit.filter(l => l.milky && l.flux > 0.02 && l.flux > most * 0.03).map(l => ({ of: [l] })),
+      ...hot,
+    ];
     if (!lit.length) return;
     this.glowed ||= new Map();
     this.own = new Float32Array(n * 3);
-    for (const { c, f, e, B } of lit) {
-      this.own.set(B, f * 3);
-      const key = `${c} ${on}`;
+    for (const { of } of lit) {
+      for (const { f, B } of of) this.own.set(B, f * 3);
+      const key = `${of.map(l => l.c)} ${on}`;
       let F = this.glowed.get(key);
       if (!F) {
         if (this.glowed.size > 30) this.glowed.clear();
-        const nx = box[c * 3 + 1],
-          ny = box[c * 3 + 2];
         // the pane as a few patches for what is far off, as single nodes for what is close: [middle, summed direction, light, size]
-        const patches = (kx, ky) => {
-          const g = Array.from({ length: kx * ky }, () => [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        const patches = ({ c, f, e, B }, most) => {
+          const nx = box[c * 3 + 1],
+            ny = box[c * 3 + 2],
+            kx = Math.min(most, nx),
+            ky = Math.min(most, ny),
+            g = Array.from({ length: kx * ky }, () => [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
           for (let i = f; i < e; i++) {
             const q = (i - f) * 3,
               w = lum(B, q) * area[i];
@@ -2042,8 +2096,8 @@ export class Solver {
               return o;
             });
         };
-        const far = patches(Math.min(4, nx), Math.min(4, ny)),
-          close = patches(nx, ny),
+        const far = of.flatMap(l => patches(l, of.length > 2 ? 1 : 4)),
+          close = of.flatMap(l => patches(l, 1e9)),
           mid = [0, 1, 2].map(
             k => far.reduce((s, o) => s + o[k] * o[10], 0) / far.reduce((s, o) => s + o[10], 0),
           ),
@@ -2159,7 +2213,12 @@ export class Solver {
               const j = D.twin[i] * 3 + k;
               B[i * 3 + k] += D.rgb[D.chart[i] * 3 + k] * D.pass[i] * (E[j] + S[j] + Q[j]);
             }
-        if (this.own) for (let i = 0; i < n * 3; i++) B[i] -= this.own[i];
+        if (this.own) {
+          for (let i = 0; i < n * 3; i++) B[i] -= this.own[i];
+          for (const [f, e] of this.known)
+            for (let i = f * 3; i < e * 3; i++)
+              B[i] = Math.max(0, Math.min(B[i], Math.max(0.3, 0.1 * this.own[i])));
+        }
       };
     // Each bounce uses only one pass of rays, and a stray ray in it can make a node several times too bright. In a corner two nodes face each other an inch apart and pass that on, and as both halves of the sum below start from it, `err` does not see it: a light spot. So the last bounces are averaged, and a node that still outshines all its neighbors is drawn in
     const last = Math.min(4, (bounces + 1) >> 1),

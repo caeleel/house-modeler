@@ -177,6 +177,7 @@ export function bundle(B) {
       staging: H.staging(),
       pencil: !!S.pencilOn,
       foliage: !!S.foliageOn,
+      contact: !!S.contactOn,
       roof: !!S.roof,
       upTo: S.upTo || null,
       sel: S.clean ? [] : S.sel,
@@ -208,6 +209,7 @@ export function bundle(B) {
     if (s.mode && s.mode !== S.mode) H.go(s.mode);
     if (s.pencil !== undefined) H.pencil(s.pencil);
     if (s.foliage !== undefined) H.foliage(s.foliage);
+    if (s.contact !== undefined) H.contact(s.contact);
     if (s.roof !== undefined || s.upTo !== undefined) {
       if (s.roof !== undefined) S.roof = s.roof;
       if (s.upTo !== undefined) S.upTo = s.upTo;
