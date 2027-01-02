@@ -3,13 +3,16 @@ paths:
   - 'houses/**/{garden,site,plants}*.js'
   - 'houses/*/house.js'
   - 'kit/trees.js'
+  - 'kit/kinds.js'
+  - 'kit/low-plants.js'
+  - 'kit/plant-pieces.js'
   - 'app/plants.js'
 ---
 
 # Trees and plants
 
 - `tree(id, { at, z, height, spread, depth, kind, seed, clear, trunk, bend, lean, pads, avoid, leaf, bark, context })`: a grown tree; `z` = soil at its foot, `height` above that, `spread` across (`depth` = north-south).
-  Kinds in `kit/trees.js`: avocado, broadleaf, golden, pittosporum, myrtle, shrub, fatsia (`against: true` = its flat back on a wall at its +y side,
+  Kinds in `kit/kinds.js`: avocado, broadleaf, golden, pittosporum, myrtle, shrub, fatsia (`against: true` = its flat back on a wall at its +y side,
   `depth` = how far it comes forward, `size` = its largest leaves, `n` = how many), huckleberry, bamboo, birch, maple, vinemaple (slim stems fanning
   out from one foot, leaves in layers; `depth` along a fence), manzanita, pine, podocarpus; `carpet` = a round mat of ground cover (`bare` = open
   middle); `hedge` is a clipped box (`spread` along x, `depth` along y, `fall` = drop of the top toward +x, `foot` = thickness at the ground as a

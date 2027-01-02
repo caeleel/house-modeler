@@ -243,7 +243,7 @@ interface Plant {
   lean?: number | P;
   bend?: number | P;
   rise?: number | P;
-  // numbers that shape the plant (kit/trees.js)
+  // numbers that shape the plant (kit/kinds.js)
   clear?: number;
   dense?: number;
   trunk?: number;

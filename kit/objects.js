@@ -1,5 +1,6 @@
 // Things in the house: where they stand, what moves with them, the library, trees
-import { grow, KINDS } from './trees.js';
+import { KINDS } from './kinds.js';
+import { grow } from './trees.js';
 import { ASSETS } from './assets/index.js';
 import { ccw, rect } from './geom.js';
 import { here } from './begin.js';
