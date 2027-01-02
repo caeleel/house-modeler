@@ -31,7 +31,7 @@ Claude lists what it had to assume in the house's `NOTES.md`. Check those agains
 ## The page
 
 - **Plans**: your files, with notes, scale, rotation, and the model drawn over a plan. Double-click a name to rename a file. Rhino, OBJ, STL, PLY, GLB, DAE, FBX and 3DS files can be turned around in 3D.
-- **Walk**: move with WASD or the arrow keys. Hold Space to rise, let go to sink back down. Hold Ctrl to crouch, to look under a sink or into a low cabinet. Click a handle or knob to open a door, window or cabinet (Shift+click selects it instead). Click a wall switch to work its lights, or a lamp to switch it alone and set its brightness and color. The Wiring button shows which switch works which lights. F flips back to the last choice you compared.
+- **Walk**: move with WASD or the arrow keys. Hold R to draw on the view with the mouse. Hold Space to rise, let go to sink back down. Hold Ctrl to crouch, to look under a sink or into a low cabinet. Click a handle or knob to open a door, window or cabinet (Shift+click selects it instead). Click a wall switch to work its lights, or a lamp to switch it alone and set its brightness and color. The Wiring button shows which switch works which lights. F flips back to the last choice you compared.
 - **Overview**: the house from outside with the roof off.
 - **Time and Month** move the sun.
 - **The eye button** (H) hides all the controls, for a clean view. H or Esc brings them back.
@@ -68,3 +68,10 @@ Git ignores every house except the sample, so your plans and photos do not end u
 ## License
 
 [MIT](LICENSE)
+
+## Working on it together
+
+Work on a branch of your own and merge `main` into it often.
+Run `npm run format` before committing: the short lines it makes are what keeps merges easy.
+To have `git blame` skip the commit that formatted everything: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+What Claude needs to know is in `CLAUDE.md` and, by topic, in `.claude/rules/`, one sentence per line.

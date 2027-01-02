@@ -1,12 +1,31 @@
-// npm run assets:pictures [-- id ...]: draws the pictures shown in the Library, in the viewer's own light. Uses port 5198.
-import { chromium } from 'playwright'; import { spawn } from 'child_process'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { ASSETS } from './index.js';
-const here = path.dirname(fileURLToPath(import.meta.url)), PORT = '5198', only = process.argv.slice(2), ids = only.length ? only : Object.keys(ASSETS); for (const id of ids) if (!ASSETS[id]) throw new Error(`no asset "${id}"`);
-const server = spawn('node', ['server/index.mjs'], { cwd: path.join(here, '../..'), env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise(r => server.stdout.once('data', r)); let br; try {
-  br = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu'] }); const p = await br.newPage(); p.on('pageerror', e => console.log(e.message)); await p.goto(`http://localhost:${PORT}/#sample`); await p.waitForFunction(() => window.__hm?.model?.walls.length, null, { timeout: 15000 }); await p.click('[data-mode=walk]');
-  const done = []; for (const id of ids) {
-    const url = await p.evaluate(async ([id, overhead]) => { const { build } = await import('/kit/index.js'), S = __hm.S, m = build(({ house, level, slab, material, object, box, asset }) => { house({ ground: -1 }); level('l', { z: 0, ceiling: 9 }); material('stage', { color: '#d5d1c8', rough: .95 }); slab('floor', { rect: [-30, -30, 14, 14], z: 0, mat: 'stage' }); object('back', { at: [0, 0] }, () => { box({ x: [14, 15], y: [-30, 15], z: [-1, 24], mat: 'stage' }); box({ x: [-30, 14], y: [14, 15], z: [-1, 24], mat: 'stage' }); }); asset(id, { at: [0, 0], z: overhead ? 5 : 0, turn: 20 }); }), lo = [9, 9, 9], hi = [-9, -9, -9]; for (const q of m.parts) if (q.kind === 'asset') for (let i = 0; i < q.pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3], q.pos[i]); hi[i % 3] = Math.max(hi[i % 3], q.pos[i]); }
-      S.setModel(m, 'pictures'); const c = lo.map((v, i) => (v + hi[i]) / 2), d = Math.max(Math.hypot(...lo.map((v, i) => hi[i] - v)) * 1.2, (hi[2] - lo[2]) * 1.6); return (await S.shot({ eye: [c[0] - d * .55, c[1] - d * .78, c[2] + d * (overhead ? -.8 : .3)], target: c, fov: 40, hour: 14.5, width: 480, height: 480 })).url; }, [id, !!ASSETS[id].overhead]);
-    done.push([id, url]); console.log(id);
+// npm run assets:pictures [-- id ...]: draws the pictures shown in the Library, those that are missing or the ones named. It uses the viewer page that is open in the user's browser, which is covered meanwhile (`asset_picture` in app/main.js): no second browser
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { ASSETS } from './index.js';
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'pictures'),
+  file = id => path.join(dir, `${id}.jpg`),
+  only = process.argv.slice(2),
+  ids = only.length ? only : Object.keys(ASSETS).filter(id => !fs.existsSync(file(id))),
+  URL = `http://localhost:${process.env.PORT || 5180}/api/command`;
+for (const id of ids) if (!ASSETS[id]) throw new Error(`no asset "${id}"`);
+const ask = async id => {
+  const r = await fetch(URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cmd: 'asset_picture', args: { id } }),
+    }),
+    o = await r.json();
+  if (!r.ok || !o.image) throw new Error(o.error || `no picture of ${id}`);
+  return o.image;
+};
+const done = [];
+try {
+  for (const id of ids) {
+    done.push([id, await ask(id)]);
+    console.log(id);
   }
-  for (const [id, url] of done) fs.writeFileSync(path.join(here, 'pictures', `${id}.jpg`), Buffer.from(url.split(',')[1], 'base64')); // at the end, since a change in here makes the page build its own house again
-} finally { await br?.close(); server.kill(); }
+} finally {
+  for (const [id, url] of done)
+    fs.writeFileSync(file(id), Buffer.from(url.split(',')[1], 'base64'));
+} // at the end, since a change in here makes the page build its house again

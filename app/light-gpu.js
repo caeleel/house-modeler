@@ -1,7 +1,19 @@
 // The heavy steps of light-core.js on the graphics chip (WebGPU): the same rays and the same sums, many at a time, so a house can have more nodes. The rules live in light-core.js; change a step here and there together.
 // Where the browser cannot do this, app/light.js uses the workers on the processor instead. This file is also the worker itself.
-import { Solver, RAYS, SKY, WMAX, SUNS, LAMP, SPOTS, PROBE, TOUCH, daylight } from './light-core.js';
-const v2 = a => `vec2f(${a.map(v => v.toFixed(6)).join()})`, v3 = a => `vec3f(${a.map(v => v.toFixed(6)).join()})`;
+import {
+  Solver,
+  RAYS,
+  SKY,
+  WMAX,
+  SUNS,
+  LAMP,
+  SPOTS,
+  PROBE,
+  TOUCH,
+  daylight,
+} from './light-core.js';
+const v2 = a => `vec2f(${a.map(v => v.toFixed(6)).join()})`,
+  v3 = a => `vec3f(${a.map(v => v.toFixed(6)).join()})`;
 const CODE = `
 // nodes: ok = 1 for a node that counts, + 2 where it already moved to a better spot, + 4 when a door has moved and all its rays must be traced again
 struct Set { n: u32, start: u32, pass_: u32, np: u32, glass: u32, hasGlass: u32, first: u32, stride: u32, count: u32, samples: u32, far: u32, close: u32, a: vec4f, b: vec4f, c: vec4f, d: vec4f };
@@ -120,92 +132,610 @@ fn between(i: u32, c: vec3f, R: f32) -> bool { let D = nodes[i]; let o = D.p; le
       let T = W - a * s.x - b * s.y; if (T > .02 * W) { F = max(vec3f(0.), (C - CX * a - CY * b) / T); } } }
   res[q] = F.x; res[q + 1u] = F.y; res[q + 2u] = F.z;
 }`;
-const USES = { rayWork: [0, 1, 2, 3, 4, 5, 7, 8], sunWork: [0, 1, 2, 3, 6], lampWork: [0, 1, 2, 3, 6, 8], paneWork: [0, 1, 2, 3, 6, 8], sumWork: [0, 3, 5, 6, 8], blurWork: [0, 3, 6, 8, 9] };
+const USES = {
+  rayWork: [0, 1, 2, 3, 4, 5, 7, 8],
+  sunWork: [0, 1, 2, 3, 6],
+  lampWork: [0, 1, 2, 3, 6, 8],
+  paneWork: [0, 1, 2, 3, 6, 8],
+  sumWork: [0, 3, 5, 6, 8],
+  blurWork: [0, 3, 6, 8, 9],
+};
 
-export class Chip { // the device and its programs; kept from one edit to the next
-  static async open(found) { // found(name): there is a chip; its programs still have to be translated, which can take long the first time, above all on Windows
-    const a = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }); if (!a || a.isFallbackAdapter || a.info?.isFallbackAdapter) return null;
-    const m = Math.min(a.limits.maxStorageBufferBindingSize, a.limits.maxBufferSize); const I = a.info || {}, name = [I.description || I.device, I.vendor, I.architecture].filter(Boolean).join(', ') || 'unnamed'; if (m < 4e8) throw new Error(`the graphics chip (${name}) allows too little memory at once`); found?.(name); const c = new Chip(), d = c.d = await a.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: m, maxBufferSize: m } }), module = d.createShaderModule({ code: CODE });
-    c.pipes = Object.fromEntries(await Promise.all(Object.keys(USES).map(async k => [k, await d.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: k } })]))); return c;
+export class Chip {
+  // the device and its programs; kept from one edit to the next
+  static async open(found) {
+    // found(name): there is a chip; its programs still have to be translated, which can take long the first time, above all on Windows
+    const a = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+    if (!a || a.isFallbackAdapter || a.info?.isFallbackAdapter) return null;
+    const m = Math.min(a.limits.maxStorageBufferBindingSize, a.limits.maxBufferSize);
+    const I = a.info || {},
+      name =
+        [I.description || I.device, I.vendor, I.architecture].filter(Boolean).join(', ') ||
+        'unnamed';
+    if (m < 4e8) throw new Error(`the graphics chip (${name}) allows too little memory at once`);
+    found?.(name);
+    const c = new Chip(),
+      d = (c.d = await a.requestDevice({
+        requiredLimits: { maxStorageBufferBindingSize: m, maxBufferSize: m },
+      })),
+      module = d.createShaderModule({ code: CODE });
+    c.pipes = Object.fromEntries(
+      await Promise.all(
+        Object.keys(USES).map(async k => [
+          k,
+          await d.createComputePipelineAsync({
+            layout: 'auto',
+            compute: { module, entryPoint: k },
+          }),
+        ]),
+      ),
+    );
+    return c;
   }
 }
 const G = globalThis;
 export class ChipSolver extends Solver {
   constructor(D, chip, passes) {
-    super(D); this.chip = chip; this.rate = {}; const d = chip.d, n = D.n, U = G.GPUBufferUsage, mk = (size, usage) => d.createBuffer({ size: Math.max(256, Math.ceil(size / 4) * 4), usage }), st = U.STORAGE | U.COPY_DST, load = a => { const b = mk(a.byteLength, st); d.queue.writeBuffer(b, 0, a); return b; };
-    const { boxes, tris, glass } = this.scene(), np = D.portal.length / 12, pf = new Float32Array(Math.max(1, np) * 16); for (let p = 0; p < np; p++) for (let k = 0; k < 4; k++) { pf.set(D.portal.subarray(p * 12 + k * 3, p * 12 + k * 3 + 3), p * 16 + k * 4); if (!k) pf[p * 16 + 3] = D.urge[p]; }
-    this.fix = { n, np, glass, hasGlass: this.glass.n ? 1 : 0 }; this.nodeData = new ArrayBuffer(n * 64);
-    this.buf = { 0: mk(112, U.UNIFORM | U.COPY_DST), 1: load(boxes), 2: load(tris), 3: mk(n * 64, st), 4: load(pf), 5: mk(n * RAYS * 4 * passes, U.STORAGE), 6: mk(n * 12, U.STORAGE | U.COPY_SRC), 7: mk(n * 4, U.STORAGE | U.COPY_SRC), 8: mk((n + SKY[0] * SKY[1] + 1) * 12, st), 9: mk(n * 4, st) }; this.back = mk(n * 12, U.COPY_DST | U.MAP_READ); this.sendNodes(false); this.home = D.P.slice(); this.rest = new Map(); this.dirt = []; this.todo = []; this.force = new Uint8Array(n);
-    this.sets = Object.fromEntries(Object.entries(USES).map(([k, l]) => [k, d.createBindGroup({ layout: chip.pipes[k].getBindGroupLayout(0), entries: l.map(b => ({ binding: b, resource: { buffer: this.buf[b] } })) })]));
+    super(D);
+    this.chip = chip;
+    this.rate = {};
+    const d = chip.d,
+      n = D.n,
+      U = G.GPUBufferUsage,
+      mk = (size, usage) => d.createBuffer({ size: Math.max(256, Math.ceil(size / 4) * 4), usage }),
+      st = U.STORAGE | U.COPY_DST,
+      load = a => {
+        const b = mk(a.byteLength, st);
+        d.queue.writeBuffer(b, 0, a);
+        return b;
+      };
+    const { boxes, tris, glass } = this.scene(),
+      np = D.portal.length / 12,
+      pf = new Float32Array(Math.max(1, np) * 16);
+    for (let p = 0; p < np; p++)
+      for (let k = 0; k < 4; k++) {
+        pf.set(D.portal.subarray(p * 12 + k * 3, p * 12 + k * 3 + 3), p * 16 + k * 4);
+        if (!k) pf[p * 16 + 3] = D.urge[p];
+      }
+    this.fix = { n, np, glass, hasGlass: this.glass.n ? 1 : 0 };
+    this.nodeData = new ArrayBuffer(n * 64);
+    this.buf = {
+      0: mk(112, U.UNIFORM | U.COPY_DST),
+      1: load(boxes),
+      2: load(tris),
+      3: mk(n * 64, st),
+      4: load(pf),
+      5: mk(n * RAYS * 4 * passes, U.STORAGE),
+      6: mk(n * 12, U.STORAGE | U.COPY_SRC),
+      7: mk(n * 4, U.STORAGE | U.COPY_SRC),
+      8: mk((n + SKY[0] * SKY[1] + 1) * 12, st),
+      9: mk(n * 4, st),
+    };
+    this.back = mk(n * 12, U.COPY_DST | U.MAP_READ);
+    this.sendNodes(false);
+    this.home = D.P.slice();
+    this.rest = new Map();
+    this.dirt = [];
+    this.todo = [];
+    this.force = new Uint8Array(n);
+    this.sets = Object.fromEntries(
+      Object.entries(USES).map(([k, l]) => [
+        k,
+        d.createBindGroup({
+          layout: chip.pipes[k].getBindGroupLayout(0),
+          entries: l.map(b => ({ binding: b, resource: { buffer: this.buf[b] } })),
+        }),
+      ]),
+    );
   }
-  free() { this.gone = true; for (const b of [...Object.values(this.buf), this.back]) b.destroy(); }
-  scene() { // both trees of boxes one after the other, with their triangles in the order of the boxes
-    const { D } = this, S = D.solid, R = [this.solid, this.glass], size = R.map(r => { let m = r.n ? 1 : 0; for (let i = 0; i < m; i++) if (!r.A[i * 2 + 1]) m = Math.max(m, r.A[i * 2] + 2); return m; }), boxes = new ArrayBuffer(Math.max(1, size[0] + size[1]) * 32), tris = new ArrayBuffer(Math.max(1, R[0].n + R[1].n) * 64), bf = new Float32Array(boxes), bu = new Uint32Array(boxes), tf = new Float32Array(tris), tu = new Uint32Array(tris); let b0 = 0, t0 = 0;
-    R.forEach((r, g) => { for (let i = 0; i < size[g]; i++) { const o = (b0 + i) * 8, leaf = r.A[i * 2 + 1]; for (let k = 0; k < 3; k++) { bf[o + k] = r.B[i * 6 + k]; bf[o + 4 + k] = r.B[i * 6 + 3 + k]; } bu[o + 3] = r.A[i * 2] + (leaf ? t0 : b0); bu[o + 7] = leaf; }
+  free() {
+    this.gone = true;
+    for (const b of [...Object.values(this.buf), this.back]) b.destroy();
+  }
+  scene() {
+    // both trees of boxes one after the other, with their triangles in the order of the boxes
+    const { D } = this,
+      S = D.solid,
+      R = [this.solid, this.glass],
+      size = R.map(r => {
+        let m = r.n ? 1 : 0;
+        for (let i = 0; i < m; i++) if (!r.A[i * 2 + 1]) m = Math.max(m, r.A[i * 2] + 2);
+        return m;
+      }),
+      boxes = new ArrayBuffer(Math.max(1, size[0] + size[1]) * 32),
+      tris = new ArrayBuffer(Math.max(1, R[0].n + R[1].n) * 64),
+      bf = new Float32Array(boxes),
+      bu = new Uint32Array(boxes),
+      tf = new Float32Array(tris),
+      tu = new Uint32Array(tris);
+    let b0 = 0,
+      t0 = 0;
+    R.forEach((r, g) => {
+      for (let i = 0; i < size[g]; i++) {
+        const o = (b0 + i) * 8,
+          leaf = r.A[i * 2 + 1];
+        for (let k = 0; k < 3; k++) {
+          bf[o + k] = r.B[i * 6 + k];
+          bf[o + 4 + k] = r.B[i * 6 + 3 + k];
+        }
+        bu[o + 3] = r.A[i * 2] + (leaf ? t0 : b0);
+        bu[o + 7] = leaf;
+      }
       for (let i = 0; i < r.n; i++) this.triangle(g, i, tf, tu, (t0 + i) * 16);
-      b0 += size[g]; t0 += r.n; }); this.boxData = boxes; return { boxes, tris, glass: size[0] };
+      b0 += size[g];
+      t0 += r.n;
+    });
+    this.boxData = boxes;
+    return { boxes, tris, glass: size[0] };
   }
-  triangle(g, i, tf, tu, o) { const { D } = this, S = D.solid, r = g ? this.glass : this.solid, T = r.ord[i], pack = (a, b) => (Math.round(clamp01(a / 512) * 65535) | Math.round(clamp01(b / 512) * 65535) << 16) >>> 0; for (let e = 0; e < 3; e++) for (let k = 0; k < 3; k++) tf[o + e * 4 + k] = r.E[i * 9 + e * 3 + k]; if (g) return; const c = S.chart[T]; tu[o + 3] = D.box[c * 3]; tu[o + 7] = (D.box[c * 3 + 1] | (S.front[T] ? 1 << 30 : 0) | (S.two[T] ? 1 << 31 : 0)) >>> 0; tu[o + 11] = c; for (let k = 0; k < 3; k++) tu[o + 12 + k] = pack(S.uv[T * 6 + k * 2], S.uv[T * 6 + k * 2 + 1]); }
+  triangle(g, i, tf, tu, o) {
+    const { D } = this,
+      S = D.solid,
+      r = g ? this.glass : this.solid,
+      T = r.ord[i],
+      pack = (a, b) =>
+        (Math.round(clamp01(a / 512) * 65535) | (Math.round(clamp01(b / 512) * 65535) << 16)) >>> 0;
+    for (let e = 0; e < 3; e++)
+      for (let k = 0; k < 3; k++) tf[o + e * 4 + k] = r.E[i * 9 + e * 3 + k];
+    if (g) return;
+    const c = S.chart[T];
+    tu[o + 3] = D.box[c * 3];
+    tu[o + 7] = (D.box[c * 3 + 1] | (S.front[T] ? 1 << 30 : 0) | (S.two[T] ? 1 << 31 : 0)) >>> 0;
+    tu[o + 11] = c;
+    for (let k = 0; k < 3; k++) tu[o + 12 + k] = pack(S.uv[T * 6 + k * 2], S.uv[T * 6 + k * 2 + 1]);
+  }
   // Pieces of a door have moved and nothing else has changed. The grids stay as they are and go along with the pieces; then only rays through where those were or are now get traced again (`redo`), instead of the whole house.
   // moves: [{ part, door, ang, piv }] or [{ part, door, by }], each counted from where the piece was when the grids were laid out
   shift(moves) {
-    const { D } = this, S = D.solid, bounds = new Map(), stir = [[], []], grow = (k, v, a, b) => { const o = bounds.get(k) || bounds.set(k, [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]).get(k); for (let i = a; i < b; i++) { const c = i % 3; if (v[i] - .02 < o[c]) o[c] = v[i] - .02; if (v[i] + .02 > o[c + 3]) o[c + 3] = v[i] + .02; } }, sets = [S.v, D.glass];
+    const { D } = this,
+      S = D.solid,
+      bounds = new Map(),
+      stir = [[], []],
+      grow = (k, v, a, b) => {
+        const o = bounds.get(k) || bounds.set(k, [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]).get(k);
+        for (let i = a; i < b; i++) {
+          const c = i % 3;
+          if (v[i] - 0.02 < o[c]) o[c] = v[i] - 0.02;
+          if (v[i] + 0.02 > o[c + 3]) o[c + 3] = v[i] + 0.02;
+        }
+      },
+      sets = [S.v, D.glass];
     for (const { part, door, ang, piv, by } of moves) {
-      const span = [0, 1].map(g => [D.from[part * 2 + g] * 9, D.from[part * 2 + 2 + g] * 9]); let r = this.rest.get(part); if (!r) { const nodes = []; for (let c = 0; c < D.part.length; c++) if (D.part[c] === part) nodes.push([D.box[c * 3] * 3, (D.box[c * 3] + D.box[c * 3 + 1] * D.box[c * 3 + 2]) * 3]); this.rest.set(part, r = { v: sets.map((v, g) => v.slice(...span[g])), nodes: nodes.map(([a, b]) => ({ a, b, l: [this.home, D.N, D.U, D.V].map(s => s.slice(a, b)) })) }); }
-      const cs = Math.cos(ang || 0), sn = Math.sin(ang || 0), put = (to, at, from, place) => { for (let i = 0; i < from.length; i += 3) { let x = from[i], y = from[i + 1]; if (ang !== undefined) { const p = place ? piv : [0, 0], X = x - p[0], Y = y - p[1]; x = p[0] + X * cs - Y * sn; y = p[1] + X * sn + Y * cs; } else if (place) { x += by[0]; y += by[1]; } to[at + i] = x; to[at + i + 1] = y; to[at + i + 2] = from[i + 2]; } };
-      sets.forEach((v, g) => { const [a, b] = span[g]; if (a === b) return; grow(`${door} was`, v, a, b); put(v, a, r.v[g], true); grow(`${door} is`, v, a, b); for (let t = a / 9; t < b / 9; t++) stir[g].push(t); });
-      for (const { a, b, l } of r.nodes) { put(this.home, a, l[0], true); D.P.set(this.home.subarray(a, b), a); put(D.N, a, l[1]); put(D.U, a, l[2]); put(D.V, a, l[3]); for (let i = a / 3; i < b / 3; i++) { D.spot[i] = 0; this.force[i] = 1; } }
+      const span = [0, 1].map(g => [D.from[part * 2 + g] * 9, D.from[part * 2 + 2 + g] * 9]);
+      let r = this.rest.get(part);
+      if (!r) {
+        const nodes = [];
+        for (let c = 0; c < D.part.length; c++)
+          if (D.part[c] === part)
+            nodes.push([
+              D.box[c * 3] * 3,
+              (D.box[c * 3] + D.box[c * 3 + 1] * D.box[c * 3 + 2]) * 3,
+            ]);
+        this.rest.set(
+          part,
+          (r = {
+            v: sets.map((v, g) => v.slice(...span[g])),
+            nodes: nodes.map(([a, b]) => ({
+              a,
+              b,
+              l: [this.home, D.N, D.U, D.V].map(s => s.slice(a, b)),
+            })),
+          }),
+        );
+      }
+      const cs = Math.cos(ang || 0),
+        sn = Math.sin(ang || 0),
+        put = (to, at, from, place) => {
+          for (let i = 0; i < from.length; i += 3) {
+            let x = from[i],
+              y = from[i + 1];
+            if (ang !== undefined) {
+              const p = place ? piv : [0, 0],
+                X = x - p[0],
+                Y = y - p[1];
+              x = p[0] + X * cs - Y * sn;
+              y = p[1] + X * sn + Y * cs;
+            } else if (place) {
+              x += by[0];
+              y += by[1];
+            }
+            to[at + i] = x;
+            to[at + i + 1] = y;
+            to[at + i + 2] = from[i + 2];
+          }
+        };
+      sets.forEach((v, g) => {
+        const [a, b] = span[g];
+        if (a === b) return;
+        grow(`${door} was`, v, a, b);
+        put(v, a, r.v[g], true);
+        grow(`${door} is`, v, a, b);
+        for (let t = a / 9; t < b / 9; t++) stir[g].push(t);
+      });
+      for (const { a, b, l } of r.nodes) {
+        put(this.home, a, l[0], true);
+        D.P.set(this.home.subarray(a, b), a);
+        put(D.N, a, l[1]);
+        put(D.U, a, l[2]);
+        put(D.V, a, l[3]);
+        for (let i = a / 3; i < b / 3; i++) {
+          D.spot[i] = 0;
+          this.force[i] = 1;
+        }
+      }
     }
-    this.reload(this.solid.refit(S.v, stir[0]), this.glass.refit(D.glass, stir[1])); if (!this.passes.length) return;
-    this.dirt.push(...bounds.values()); if (this.dirt.length > 12) this.dirt = [this.dirt.reduce((a, b) => a.map((v, k) => k < 3 ? Math.min(v, b[k]) : Math.max(v, b[k])))]; this.todo = this.passes.map((_, p) => p);
-    for (let i = 0; i < D.n; i++) if (D.spot[i] && this.dirt.some(o => [0, 1, 2].every(k => this.home[i * 3 + k] > o[k] - 1.5 && this.home[i * 3 + k] < o[k + 3] + 1.5))) { D.spot[i] = 0; this.force[i] = 1; D.P.set(this.home.subarray(i * 3, i * 3 + 3), i * 3); } // one that had made way for the door goes back, to look again
+    this.reload(this.solid.refit(S.v, stir[0]), this.glass.refit(D.glass, stir[1]));
+    if (!this.passes.length) return;
+    this.dirt.push(...bounds.values());
+    if (this.dirt.length > 12)
+      this.dirt = [
+        this.dirt.reduce((a, b) =>
+          a.map((v, k) => (k < 3 ? Math.min(v, b[k]) : Math.max(v, b[k]))),
+        ),
+      ];
+    this.todo = this.passes.map((_, p) => p);
+    for (let i = 0; i < D.n; i++)
+      if (
+        D.spot[i] &&
+        this.dirt.some(o =>
+          [0, 1, 2].every(
+            k => this.home[i * 3 + k] > o[k] - 1.5 && this.home[i * 3 + k] < o[k + 3] + 1.5,
+          ),
+        )
+      ) {
+        D.spot[i] = 0;
+        this.force[i] = 1;
+        D.P.set(this.home.subarray(i * 3, i * 3 + 3), i * 3);
+      } // one that had made way for the door goes back, to look again
   }
-  reload(...stir) { // the moved triangles, and all boxes
-    const R = [this.solid, this.glass], q = this.chip.d.queue, t1 = [0, R[0].n]; stir.forEach((at, g) => { for (let i = 0; i < at.length;) { let e = i + 1; while (e < at.length && at[e] - at[e - 1] < 9) e++; const a = at[i], n = at[e - 1] + 1 - a, f = new Float32Array(n * 16), u = new Uint32Array(f.buffer); for (let k = 0; k < n; k++) this.triangle(g, a + k, f, u, k * 16); q.writeBuffer(this.buf[2], (t1[g] + a) * 64, f); i = e; } });
-    const f = new Float32Array(this.boxData), n0 = this.fix.glass; R.forEach((r, g) => { if (!stir[g].length) return; const b0 = g ? n0 : 0; for (let i = 0; i < r.size; i++) for (let k = 0; k < 3; k++) { f[(b0 + i) * 8 + k] = r.B[i * 6 + k]; f[(b0 + i) * 8 + 4 + k] = r.B[i * 6 + 3 + k]; } q.writeBuffer(this.buf[1], b0 * 32, this.boxData, b0 * 32, r.size * 32); });
+  reload(...stir) {
+    // the moved triangles, and all boxes
+    const R = [this.solid, this.glass],
+      q = this.chip.d.queue,
+      t1 = [0, R[0].n];
+    stir.forEach((at, g) => {
+      for (let i = 0; i < at.length;) {
+        let e = i + 1;
+        while (e < at.length && at[e] - at[e - 1] < 9) e++;
+        const a = at[i],
+          n = at[e - 1] + 1 - a,
+          f = new Float32Array(n * 16),
+          u = new Uint32Array(f.buffer);
+        for (let k = 0; k < n; k++) this.triangle(g, a + k, f, u, k * 16);
+        q.writeBuffer(this.buf[2], (t1[g] + a) * 64, f);
+        i = e;
+      }
+    });
+    const f = new Float32Array(this.boxData),
+      n0 = this.fix.glass;
+    R.forEach((r, g) => {
+      if (!stir[g].length) return;
+      const b0 = g ? n0 : 0;
+      for (let i = 0; i < r.size; i++)
+        for (let k = 0; k < 3; k++) {
+          f[(b0 + i) * 8 + k] = r.B[i * 6 + k];
+          f[(b0 + i) * 8 + 4 + k] = r.B[i * 6 + 3 + k];
+        }
+      q.writeBuffer(this.buf[1], b0 * 32, this.boxData, b0 * 32, r.size * 32);
+    });
   }
   async redo(pass) {
-    const boxes = Float32Array.from(this.dirt.flat()); if (!pass) { const had = this.bad.slice(), spot = this.D.spot.slice(); this.old ||= this.lit; this.sendNodes(false); this.put(8, boxes); await this.go('rayWork', { pass, far: this.dirt.length }); await this.stats(); for (let i = 0; i < this.D.n; i++) if ((had[i] >= 90 && this.bad[i] < 90) || spot[i] !== this.D.spot[i]) this.force[i] = 1; this.sendNodes(true); } // a node that was covered until now has no other rays yet
-    else { this.put(8, boxes); await this.go('rayWork', { pass, far: this.dirt.length }); } }
-  settle() { if (this.todo.length || !this.dirt.length) return; this.dirt = []; this.old = null; this.force.fill(0); } // the light has been added up with all of that
-  sendNodes(known) { const { D } = this, f = new Float32Array(this.nodeData), u = new Uint32Array(this.nodeData); this.each((i, x, y, nx, ny) => { const o = i * 16; for (let k = 0; k < 3; k++) { f[o + k] = D.P[i * 3 + k]; f[o + 4 + k] = D.N[i * 3 + k]; f[o + 8 + k] = D.U[i * 3 + k]; f[o + 12 + k] = D.V[i * 3 + k]; } u[o + 3] = D.chart[i]; u[o + 7] = D.has[i] && !(known && this.bad[i] >= 90) ? 1 | (D.spot[i] ? 2 : 0) | (this.force?.[i] ? 4 : 0) : 0; u[o + 11] = nx | ny << 16; u[o + 15] = x | y << 16; }); this.chip.d.queue.writeBuffer(this.buf[3], 0, this.nodeData); }
+    const boxes = Float32Array.from(this.dirt.flat());
+    if (!pass) {
+      const had = this.bad.slice(),
+        spot = this.D.spot.slice();
+      this.old ||= this.lit;
+      this.sendNodes(false);
+      this.put(8, boxes);
+      await this.go('rayWork', { pass, far: this.dirt.length });
+      await this.stats();
+      for (let i = 0; i < this.D.n; i++)
+        if ((had[i] >= 90 && this.bad[i] < 90) || spot[i] !== this.D.spot[i]) this.force[i] = 1;
+      this.sendNodes(true);
+    } // a node that was covered until now has no other rays yet
+    else {
+      this.put(8, boxes);
+      await this.go('rayWork', { pass, far: this.dirt.length });
+    }
+  }
+  settle() {
+    if (this.todo.length || !this.dirt.length) return;
+    this.dirt = [];
+    this.old = null;
+    this.force.fill(0);
+  } // the light has been added up with all of that
+  sendNodes(known) {
+    const { D } = this,
+      f = new Float32Array(this.nodeData),
+      u = new Uint32Array(this.nodeData);
+    this.each((i, x, y, nx, ny) => {
+      const o = i * 16;
+      for (let k = 0; k < 3; k++) {
+        f[o + k] = D.P[i * 3 + k];
+        f[o + 4 + k] = D.N[i * 3 + k];
+        f[o + 8 + k] = D.U[i * 3 + k];
+        f[o + 12 + k] = D.V[i * 3 + k];
+      }
+      u[o + 3] = D.chart[i];
+      u[o + 7] =
+        D.has[i] && !(known && this.bad[i] >= 90)
+          ? 1 | (D.spot[i] ? 2 : 0) | (this.force?.[i] ? 4 : 0)
+          : 0;
+      u[o + 11] = nx | (ny << 16);
+      u[o + 15] = x | (y << 16);
+    });
+    this.chip.d.queue.writeBuffer(this.buf[3], 0, this.nodeData);
+  }
   // a step for all nodes, in portions of some 10 thousandths of a second, so that the page, which draws with the same chip, stays smooth. Never under 8192 nodes: the time measured holds the wait for the page's own picture, and at night, with its spotlights, that made the portions ever smaller and the light take half a minute
   async go(kind, o = {}) {
-    const d = this.chip.d, n = this.D.n, p = new ArrayBuffer(112), u = new Uint32Array(p), f = new Float32Array(p), F = this.fix; u.set([n, 0, o.pass || 0, F.np, F.glass, F.hasGlass, o.first || 0, o.stride || 1, 0, o.samples || 0, o.far || 0, o.close || 0]); [o.a, o.b, o.c, o.d].forEach((v, k) => v && f.set(v, 12 + k * 4));
-    for (let from = 0; from < n;) { if (this.gone) throw new Error('stopped'); const many = Math.min(n - from, 65535 * 64, Math.max(8192, Math.min(n, (this.rate[kind] || 200) * 10) & ~63)); u[1] = from; u[8] = many; d.queue.writeBuffer(this.buf[0], 0, p); const c = d.createCommandEncoder(), q = c.beginComputePass(); q.setPipeline(this.chip.pipes[kind]); q.setBindGroup(0, this.sets[kind]); q.dispatchWorkgroups(Math.ceil(many / 64)); q.end(); const t = performance.now(); d.queue.submit([c.finish()]); await d.queue.onSubmittedWorkDone(); const r = many / Math.max(.3, performance.now() - t); this.rate[kind] = this.rate[kind] ? Math.min(this.rate[kind] * 3, r) : r; from += many; }
+    const d = this.chip.d,
+      n = this.D.n,
+      p = new ArrayBuffer(112),
+      u = new Uint32Array(p),
+      f = new Float32Array(p),
+      F = this.fix;
+    u.set([
+      n,
+      0,
+      o.pass || 0,
+      F.np,
+      F.glass,
+      F.hasGlass,
+      o.first || 0,
+      o.stride || 1,
+      0,
+      o.samples || 0,
+      o.far || 0,
+      o.close || 0,
+    ]);
+    [o.a, o.b, o.c, o.d].forEach((v, k) => v && f.set(v, 12 + k * 4));
+    for (let from = 0; from < n;) {
+      if (this.gone) throw new Error('stopped');
+      const many = Math.min(
+        n - from,
+        65535 * 64,
+        Math.max(8192, Math.min(n, (this.rate[kind] || 200) * 10) & ~63),
+      );
+      u[1] = from;
+      u[8] = many;
+      d.queue.writeBuffer(this.buf[0], 0, p);
+      const c = d.createCommandEncoder(),
+        q = c.beginComputePass();
+      q.setPipeline(this.chip.pipes[kind]);
+      q.setBindGroup(0, this.sets[kind]);
+      q.dispatchWorkgroups(Math.ceil(many / 64));
+      q.end();
+      const t = performance.now();
+      d.queue.submit([c.finish()]);
+      await d.queue.onSubmittedWorkDone();
+      const r = many / Math.max(0.3, performance.now() - t);
+      this.rate[kind] = this.rate[kind] ? Math.min(this.rate[kind] * 3, r) : r;
+      from += many;
+    }
   }
-  async read(b, n, T = Float32Array) { if (this.gone) throw new Error('stopped'); const d = this.chip.d, c = d.createCommandEncoder(); c.copyBufferToBuffer(this.buf[b], 0, this.back, 0, n * 4); d.queue.submit([c.finish()]); await this.back.mapAsync(G.GPUMapMode.READ, 0, n * 4); const o = new T(this.back.getMappedRange(0, n * 4).slice(0)); this.back.unmap(); return o; }
-  put(b, a) { this.chip.d.queue.writeBuffer(this.buf[b], 0, a); }
-  async trace(pass) { await this.go('rayWork', { pass }); if (pass) { this.passes[pass] = true; return; } await this.stats(); this.sendNodes(true); }
-  async stats() { const s = await this.read(7, this.D.n, Uint32Array); this.add(0, true, Uint8Array.from(s, v => v & 255), Uint8Array.from(s, v => v >> 8)); }
-  async drive(g) { let r = g.next(); while (!r.done) r = g.next(await this[r.value[0]](...r.value.slice(1))); return r.value; }
-  async sunTo(dir, samples) { await this.go('sunWork', { samples, a: dir }); return this.read(6, this.D.n); }
-  async lampTo(l) { const L = this.D.lamps.subarray(l * LAMP, l * LAMP + LAMP); const was = this.old?.[l]; if (was) this.put(8, Float32Array.from(this.dirt.flat())); await this.go('lampWork', { far: was ? this.dirt.length : 0, a: L.slice(0, 4), b: [L[4]], c: [L[8], L[9], L[10], L[8] || L[9] || L[10] ? 1 : 0], d: [L[11], L[12]] }); const F = await this.read(6, this.D.n); if (was) for (let i = 0; i < F.length; i++) if (F[i] < 0) F[i] = was[i]; return F; }
-  async paneTo(far, close, mid, reach) { this.put(8, Float32Array.from([...far, ...close].flat())); await this.go('paneWork', { far: far.length, close: close.length, a: [...mid, reach] }); return this.read(6, this.D.n * 3); }
-  async gatherTo(list, E) { this.put(8, this.B); await this.go('sumWork', { first: list[0], stride: list.length > 1 ? list[1] - list[0] : 1, samples: list.length }); E.set(await this.read(6, this.D.n * 3)); }
-  async blurTo(A, V, pass) { this.put(8, A); this.put(9, V); await this.go('blurWork', { pass, a: [[1.1, .65, .4, .4][pass]] }); return this.read(6, this.D.n * 3); }
+  async read(b, n, T = Float32Array) {
+    if (this.gone) throw new Error('stopped');
+    const d = this.chip.d,
+      c = d.createCommandEncoder();
+    c.copyBufferToBuffer(this.buf[b], 0, this.back, 0, n * 4);
+    d.queue.submit([c.finish()]);
+    await this.back.mapAsync(G.GPUMapMode.READ, 0, n * 4);
+    const o = new T(this.back.getMappedRange(0, n * 4).slice(0));
+    this.back.unmap();
+    return o;
+  }
+  put(b, a) {
+    this.chip.d.queue.writeBuffer(this.buf[b], 0, a);
+  }
+  async trace(pass) {
+    await this.go('rayWork', { pass });
+    if (pass) {
+      this.passes[pass] = true;
+      return;
+    }
+    await this.stats();
+    this.sendNodes(true);
+  }
+  async stats() {
+    const s = await this.read(7, this.D.n, Uint32Array);
+    this.add(
+      0,
+      true,
+      Uint8Array.from(s, v => v & 255),
+      Uint8Array.from(s, v => v >> 8),
+    );
+  }
+  async drive(g) {
+    let r = g.next();
+    while (!r.done) r = g.next(await this[r.value[0]](...r.value.slice(1)));
+    return r.value;
+  }
+  async sunTo(dir, samples) {
+    await this.go('sunWork', { samples, a: dir });
+    return this.read(6, this.D.n);
+  }
+  async lampTo(l) {
+    const L = this.D.lamps.subarray(l * LAMP, l * LAMP + LAMP);
+    const was = this.old?.[l];
+    if (was) this.put(8, Float32Array.from(this.dirt.flat()));
+    await this.go('lampWork', {
+      far: was ? this.dirt.length : 0,
+      a: L.slice(0, 4),
+      b: [L[4]],
+      c: [L[8], L[9], L[10], L[8] || L[9] || L[10] ? 1 : 0],
+      d: [L[11], L[12]],
+    });
+    const F = await this.read(6, this.D.n);
+    if (was) for (let i = 0; i < F.length; i++) if (F[i] < 0) F[i] = was[i];
+    return F;
+  }
+  async paneTo(far, close, mid, reach) {
+    this.put(8, Float32Array.from([...far, ...close].flat()));
+    await this.go('paneWork', { far: far.length, close: close.length, a: [...mid, reach] });
+    return this.read(6, this.D.n * 3);
+  }
+  async gatherTo(list, E) {
+    this.put(8, this.B);
+    await this.go('sumWork', {
+      first: list[0],
+      stride: list.length > 1 ? list[1] - list[0] : 1,
+      samples: list.length,
+    });
+    E.set(await this.read(6, this.D.n * 3));
+  }
+  async blurTo(A, V, pass) {
+    this.put(8, A);
+    this.put(9, V);
+    await this.go('blurWork', { pass, a: [[1.1, 0.65, 0.4, 0.4][pass]] });
+    return this.read(6, this.D.n * 3);
+  }
 }
-const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 // ---------- the worker: one that stays, for all edits. Between two portions of work it looks at what the page wants now
-if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope && self.name === 'light-gpu') {
-  let chip = null, S = null, bake = 0, dir = null, on = [], passes = 0, sun = null, fresh = false, asked = [], busy = false, moves = [], later = [];
-  const send = async (s, id, extra, opts) => { s.on = extra.on || on; await s.solve(daylight(extra.dir || dir), opts); const img = await s.picture(); if (s === S) postMessage({ bake: id, img, passes: s.passes.length, ...extra }, [img.buffer]); if (s.old && !s.todo.length) for (let l = 0; l < s.old.length; l++) if (s.old[l] && later[l] && !s.lit?.[l]) (s.lit ||= [])[l] = await s.lampTo(l); /* lamps that are off now: a door moved, so only what passes there is new */ s.settle(); };
+if (
+  typeof WorkerGlobalScope !== 'undefined' &&
+  self instanceof WorkerGlobalScope &&
+  self.name === 'light-gpu'
+) {
+  let chip = null,
+    S = null,
+    bake = 0,
+    dir = null,
+    on = [],
+    passes = 0,
+    sun = null,
+    fresh = false,
+    asked = [],
+    busy = false,
+    moves = [],
+    later = [];
+  const send = async (s, id, extra, opts) => {
+    s.on = extra.on || on;
+    await s.solve(daylight(extra.dir || dir), opts);
+    const img = await s.picture();
+    if (s === S) postMessage({ bake: id, img, passes: s.passes.length, ...extra }, [img.buffer]);
+    if (s.old && !s.todo.length)
+      for (let l = 0; l < s.old.length; l++)
+        if (s.old[l] && later[l] && !s.lit?.[l]) (s.lit ||= [])[l] = await s.lampTo(l);
+    /* lamps that are off now: a door moved, so only what passes there is new */ s.settle();
+  };
   // Nothing else to do: work out what the lamps that are off now will light in the evening (`later`: as `on`, for the night), one at a time, so that dusk only takes adding up. False when all is ready
-  const ready = async s => { if (!s.passes.length || !later.some(Boolean)) return false; s.lit ||= []; const l = later.findIndex((v, i) => v && !s.lit[i]); if (l >= 0) { s.lit[l] = await s.lampTo(l); return true; } const key = later.map(String).join(); if (s.evening === key && s.glowed) return false; s.on = later; await s.drive(s.lamplight()); s.glowed ||= new Map(); s.evening = key; return true; };
-  const work = async () => { if (busy) return; busy = true; try { while (S) { while (moves.length) S.shift(moves.shift()); const s = S, id = bake; try {
-    if (s.todo.length) { await s.redo(s.todo.shift()); if (!s.todo.length) { fresh = true; if (!moves.length && s.passes.length < passes) await send(s, id, { final: false }); } }
-    else if (!s.passes.length) { await s.trace(0); fresh = true; }
-    else if (asked.length) { const q = asked.shift(), E = s.E.slice(), e = s.err; await send(s, id, { dir: q.dir, on: q.on, once: q.id }, { bounces: 10 }); s.E.set(E); s.err = e; }
-    else if (sun !== null) { const q = sun; sun = null; fresh = true; await send(s, id, { sun: q, final: false }, { samples: 1, bounces: 3 }); await new Promise(r => setTimeout(r, 0)); }
-    else if (s.passes.length < passes) { await s.trace(s.passes.length); fresh = true; if ([2, 5].includes(s.passes.length)) { await send(s, id, { final: false }); } }
-    else if (fresh) { fresh = false; await send(s, id, { final: true }); } else if (!await ready(s)) break;
-  } catch (e) { if (s === S) throw e; } } } catch (e) { postMessage({ t: 'fail', why: String(e?.message || e) }); S = null; } busy = false; };
+  const ready = async s => {
+    if (!s.passes.length || !later.some(Boolean)) return false;
+    s.lit ||= [];
+    const l = later.findIndex((v, i) => v && !s.lit[i]);
+    if (l >= 0) {
+      s.lit[l] = await s.lampTo(l);
+      return true;
+    }
+    const key = later.map(String).join();
+    if (s.evening === key && s.glowed) return false;
+    s.on = later;
+    await s.drive(s.lamplight());
+    s.glowed ||= new Map();
+    s.evening = key;
+    return true;
+  };
+  const work = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      while (S) {
+        while (moves.length) S.shift(moves.shift());
+        const s = S,
+          id = bake;
+        try {
+          if (s.todo.length) {
+            await s.redo(s.todo.shift());
+            if (!s.todo.length) {
+              fresh = true;
+              if (!moves.length && s.passes.length < passes) await send(s, id, { final: false });
+            }
+          } else if (!s.passes.length) {
+            await s.trace(0);
+            fresh = true;
+          } else if (asked.length) {
+            const q = asked.shift(),
+              E = s.E.slice(),
+              e = s.err;
+            await send(s, id, { dir: q.dir, on: q.on, once: q.id }, { bounces: 10 });
+            s.E.set(E);
+            s.err = e;
+          } else if (sun !== null) {
+            const q = sun;
+            sun = null;
+            fresh = true;
+            await send(s, id, { sun: q, final: false }, { samples: 1, bounces: 3 });
+            await new Promise(r => setTimeout(r, 0));
+          } else if (s.passes.length < passes) {
+            await s.trace(s.passes.length);
+            fresh = true;
+            if ([2, 5].includes(s.passes.length)) {
+              await send(s, id, { final: false });
+            }
+          } else if (fresh) {
+            fresh = false;
+            await send(s, id, { final: true });
+          } else if (!(await ready(s))) break;
+        } catch (e) {
+          if (s === S) throw e;
+        }
+      }
+    } catch (e) {
+      postMessage({ t: 'fail', why: String(e?.message || e) });
+      S = null;
+    }
+    busy = false;
+  };
   onmessage = async ({ data: m }) => {
-    if (m.t === 'open') { try { chip = await Chip.open(name => postMessage({ t: 'found', name })); chip?.d.lost.then(i => { S = null; postMessage({ t: 'fail', why: `graphics chip lost: ${i.message}` }); }); } catch (e) { chip = null; console.warn('light on the processor:', e.message); return postMessage({ t: 'open', ok: false, why: e.message }); } return postMessage({ t: 'open', ok: !!chip }); }
-    if (m.t === 'stop') { S?.free(); S = null; return; } if (m.later) later = m.later;
-    if (m.t === 'solve') { S?.free(); bake = m.bake; dir = m.dir; on = m.on; passes = m.passes; moves = []; sun = null; asked = []; fresh = false; try { S = new ChipSolver(m.data, chip, passes); } catch (e) { return postMessage({ t: 'fail', why: e.message }); } }
-    if (m.t === 'move') { bake = m.bake; on = m.on; moves.push(m.moves); }
-    if (m.t === 'sun') { dir = m.dir; on = m.on; sun = m.id; } if (m.t === 'once') asked.push(m); work();
+    if (m.t === 'open') {
+      try {
+        chip = await Chip.open(name => postMessage({ t: 'found', name }));
+        chip?.d.lost.then(i => {
+          S = null;
+          postMessage({ t: 'fail', why: `graphics chip lost: ${i.message}` });
+        });
+      } catch (e) {
+        chip = null;
+        console.warn('light on the processor:', e.message);
+        return postMessage({ t: 'open', ok: false, why: e.message });
+      }
+      return postMessage({ t: 'open', ok: !!chip });
+    }
+    if (m.t === 'stop') {
+      S?.free();
+      S = null;
+      return;
+    }
+    if (m.later) later = m.later;
+    if (m.t === 'solve') {
+      S?.free();
+      bake = m.bake;
+      dir = m.dir;
+      on = m.on;
+      passes = m.passes;
+      moves = [];
+      sun = null;
+      asked = [];
+      fresh = false;
+      try {
+        S = new ChipSolver(m.data, chip, passes);
+      } catch (e) {
+        return postMessage({ t: 'fail', why: e.message });
+      }
+    }
+    if (m.t === 'move') {
+      bake = m.bake;
+      on = m.on;
+      moves.push(m.moves);
+    }
+    if (m.t === 'sun') {
+      dir = m.dir;
+      on = m.on;
+      sun = m.id;
+    }
+    if (m.t === 'once') asked.push(m);
+    work();
   };
 }

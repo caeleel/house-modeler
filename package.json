@@ -8,6 +8,7 @@
     "setup:photo": "render/setup.sh",
     "password": "node server/password.mjs",
     "check": "node server/check.mjs",
+    "format": "prettier --write . --log-level warn",
     "bundle": "node share/build.mjs",
     "assets:cloth": "node kit/assets/cloth.mjs",
     "assets:towel": "node kit/assets/towel.mjs",
@@ -24,6 +25,7 @@
   "devDependencies": {
     "esbuild": "^0.28.2",
     "playwright": "^1.63.0",
+    "prettier": "3.10.3",
     "ws": "^8.23.4"
   }
 }

@@ -1,0 +1,14 @@
+# made by scripts
+kit/assets/cloth.js
+kit/assets/towel.js
+package-lock.json
+bundles
+# every other house is a repo of its own
+houses/*
+!houses/sample
+houses/sample/*.json
+# written by hand or by the viewer
+*.md
+*.json
+.claude
+.viewer
