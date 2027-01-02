@@ -1,5 +1,5 @@
 // Moving and turning a thing the user has put in (placed.json). Move: first a spot on the thing to hold it by, then where that spot goes; both catch corners, middles, centers and edges, with the same aim as the ruler (measure.js). By hand, without catching anything: two arms and an arc between them, shown as long as the thing is selected. An arm drags it along the house's x or y, the arc turns it.
-// The thing's own pieces move on the screen (`carry` in scene.js); the file is written once, when it is put down or the handle let go, and the model is then built anew.
+// The thing's own pieces move on the screen (`carry` in scene-pick.js); the file is written once, when it is put down or the handle let go, and the model is then built anew.
 // It keeps its height, unless held by its foot; small or hanging things held just anywhere stand (or hang) where one points. Shift keeps the move in line with the house or the thing; Tab locks the direction it is going in, as in Rhino, until the next Tab (user). The arms and the arc are the user's wish; the arc turns in whole degrees, with Shift in quarter turns.
 import { exact } from './units.js';
 import { alongLine, caught, guide, onLine, BLUE } from './measure.js';

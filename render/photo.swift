@@ -88,7 +88,7 @@ final class Renderer {
     }
     let t1 = Date(); var k = 1 / Float(c.done); try run { b in for i in 0..<3 { grid(b, average, MTLSize(width: W * H, height: 1, depth: 1)) { e in e.setBuffer(c.sums[i], offset: 0, index: 0); e.setBuffer(c.means[i], offset: 0, index: 1); e.setBytes(&k, length: 4, index: 2) } } }
     let raw = j["raw"] as? Bool == true; if !raw { c.tune(c.done < 24 ? OIDN_QUALITY_BALANCED : OIDN_QUALITY_HIGH); oidnExecuteFilter(c.filter); try check() }; let img = raw ? c.means[0] : c.clean, t2 = Date()
-    // brightness and white balance by the same rule as the live view (meter() in app/scene.js), which the user likes: set by the time of day, hardly by the view. Change both together
+    // brightness and white balance by the same rule as the live view (meter() in app/scene-sky.js), which the user likes: set by the time of day, hardly by the view. Change both together
     var K = meter(img, W, H, inside, Double(C.sunDir.y)); if let e = j["exposure"] as? Double, e > 0 { K.w = Float(e); eye?.w = K.w }; eye = K; return try picture(c, img, K, 0.93, ["samples": c.done], t0, t1, t2)
   }
   func picture(_ c: Canvas, soften: Bool = false, _ img: MTLBuffer, _ look: SIMD4<Float>, _ quality: Double, _ more: [String: Any], _ t0: Date, _ t1: Date, _ t2: Date) throws -> ([String: Any], Data) {
@@ -96,7 +96,7 @@ final class Renderer {
     let cs = CGColorSpace(name: CGColorSpace.sRGB)!, g = CGContext(data: c.px.contents(), width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!, out = NSMutableData(), D = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)!; CGImageDestinationAddImage(D, g.makeImage()!, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary); CGImageDestinationFinalize(D)
     let ms = { (a: Date, b: Date) in Int(b.timeIntervalSince(a) * 1000) }; return (more.merging(["traceMs": ms(t0, t1), "gpuMs": Int(chip * 1000), "denoiseMs": ms(t1, t2), "packMs": ms(t2, Date()), "exposure": [Double(K.w), Double(K.x), Double(K.y), Double(K.z)]]) { a, _ in a }, out as Data)
   }
-  func balance(_ c: [Double], _ p: Double) -> [Double] { // the same as in app/scene.js
+  func balance(_ c: [Double], _ p: Double) -> [Double] { // the same as in app/shading.js
     func at(_ p: Double) -> [Double] { let g = c.map { pow($0, -p) }, n = g[0] * 0.21 + g[1] * 0.72 + g[2] * 0.07; return g.map { $0 / n } }
     func ok(_ g: [Double]) -> Bool { g.allSatisfy { $0 >= 0.7 && $0 <= 1.6 } && g[1] <= g[0] * 1.3 }
     if ok(at(p)) { return at(p) }; var a = 0.0, b = p; for _ in 0..<12 { let m = (a + b) / 2; if ok(at(m)) { a = m } else { b = m } }; return at(a)

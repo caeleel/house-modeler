@@ -1,5 +1,5 @@
 // The photo renderer's light: follows rays from the camera through the house, bouncing until they reach the sun or sky.
-// World space is three.js's (feet, y up). Materials mirror app/scene.js, app/textures.js and app/plants.js, so a photo matches the live view.
+// World space is three.js's (feet, y up). Materials mirror app/shading.js, app/textures.js and app/plants.js, so a photo matches the live view.
 #include <metal_stdlib>
 #include <metal_raytracing>
 using namespace metal; using namespace raytracing;

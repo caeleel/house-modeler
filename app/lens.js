@@ -1,6 +1,6 @@
 // Sun, lens, height of the camera
 import { $, MON, S, mode, store, in3d, high, B, put } from './state.js';
-import { EYE } from './scene.js';
+import { EYE } from './space.js';
 import { feet } from './units.js';
 import { report } from './report.js';
 
@@ -11,7 +11,7 @@ export function sun() {
     `${((Math.floor(S.hour) + 11) % 12) + 1}:${String((S.hour % 1) * 60).padStart(2, '0')} ${S.hour < 12 ? 'am' : 'pm'}`;
   $('dayv').textContent = MON[$('day').value];
 }
-// exposure, in stops: 0 = as outdoors by day, and one more shows everything twice as bright. It sets itself (`meter` in scene.js); this only shows it
+// exposure, in stops: 0 = as outdoors by day, and one more shows everything twice as bright. It sets itself (`meter` in scene-sky.js); this only shows it
 export function level(e) {
   const v = Math.log2(e / 2),
     t = `${v < -0.05 ? '−' : v > 0.05 ? '+' : ''}${Math.abs(v).toFixed(1)}`;

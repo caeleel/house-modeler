@@ -1,12 +1,12 @@
 // The navigation pane: floor plan, going to things, ghost mode
 import { $, S, mode, in3d, B, box } from './state.js';
-import { EYE } from './scene.js';
+import { EYE } from './space.js';
 import { Floorplan } from './floorplan.js';
 import { wiring, xray } from './circuits.js';
 import { library } from './library.js';
 import { go } from './tabs.js';
 
-// ghost mode: walk through everything, walls and doors too (`through` in scene.js). Off again after a reload
+// ghost mode: walk through everything, walls and doors too (`setThrough` in scene-walk.js). Off again after a reload
 $('ghostbtn').onclick = () => {
   S.setThrough(!S.through);
   $('ghostbtn').setAttribute('aria-pressed', S.through);

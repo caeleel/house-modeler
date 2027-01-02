@@ -23,13 +23,13 @@ How each part works stands in the comments of its file.
 - What was worked out is kept for flipping back (user): `app/keep.js`, `Store` in `app/ahead.js`, `app/pies.js`.
   A kept model must never be changed after it was built.
 - Unchanged nodes keep their number, as their rays depend on it, and new grids the `scale` of the first layout.
-- What light depends on belongs in `lightParts` and in a part's `mark` (`app/scene.js`), or an edit does not show in the light and prepared choices are not found.
+- What light depends on belongs in `lightParts` and in a part's `mark` (`app/scene-lit.js`), or an edit does not show in the light and prepared choices are not found.
 - Judge a change by numbers: solve a house before and after, and compare on spots one can see.
 
 ## Change both together
 
 - The heavy steps (`sunTo`, `lampTo`, `paneTo`, `gatherTo`, `blurTo`) exist twice, in JavaScript in `app/light-core.js` and in WGSL in `app/light-gpu.js`: compare their answers.
-- Exposure and colors of live view and photos: `meter` in `app/scene.js` and `render/photo.swift`, `agx` in `render/trace.metal`.
+- Exposure and colors of live view and photos: `meter` in `app/scene-sky.js` and `render/photo.swift`, `agx` in `render/trace.metal`.
   The user likes the live view's look and wants photos to differ only in the light, with no extra contrast or color.
 - New background work gets a line in the Background work list (`tell` in `app/light-gpu.js`).
 

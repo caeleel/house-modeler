@@ -1,7 +1,7 @@
 // The Photobook tab beside the choices: pictures the user snapped in Walk and Overview, in the order they print, each on a page of 11 x 17.
 // The pictures and their order (photobook.json) are in the house's photobook/ folder; the server deletes what was taken out a minute later, so Undo can bring it back.
 // A printed page is as large as most printers can print it: 1/4" stays white at the edges, without a frame or a further margin (user).
-// A photo is only the picture, in whatever look is on: the middle of the view in the shape of the page, which dark bars mark (`#frame`, never in the picture). It is drawn anew at 200 dots to an inch (`still` in scene.js), but in lifelike light it is cut out of the sharpened picture on the screen (`still` in photo.js), so it takes no extra time (user).
+// A photo is only the picture, in whatever look is on: the middle of the view in the shape of the page, which dark bars mark (`#frame`, never in the picture). It is drawn anew at 200 dots to an inch (`still` in scene-pictures.js), but in lifelike light it is cut out of the sharpened picture on the screen (`still` in photo.js), so it takes no extra time (user).
 // Only while this tab is open in Walk, a slider at the right edge sets how high the camera stands, 6" to 12' above the floor; elsewhere the view goes back to eye height (user; `height` in lens.js).
 import { folder } from './units.js';
 import { album } from './album.js';

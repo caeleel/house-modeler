@@ -14,6 +14,8 @@ When the browser takes the graphics chip away, `graphicsLost` in `app/view.js` s
 `app/main.js` only starts the page; its parts are files of their own, each with a line at its top saying what it holds.
 What they share (the open house, its model, what is showing) stands in `app/state.js`: read it by its name, change it with `put.name(value)`.
 These files import each other in circles, so at their top level they may use nothing of one another but functions written as `function`; `state.js` is always there first.
+The 3D view is one class, `Scene`: its methods stand in `app/scene-*.js` by subject, each file a group that `app/scene.js` joins into the class, and `this` is the same in all.
+A value one of those files sets on `this` gets its line in `scene.d.ts`, or the type check does not know it.
 A new file also goes in the list in `own` in `app/main.js`, or an edit to it does not load by itself.
 Make edits in few, whole steps: each one builds and lights the house again.
 An edit only redoes what it changed: when nothing but `placed.json`, `colors.json` and the like changed, the page builds with the code it has (`code` in `server/index.mjs`), and `setModel` keeps the shapes and materials that came out the same (`twin`, `stock`), so a material must follow from its definition alone: what is set on it later has to be set again after every edit.

@@ -81,7 +81,7 @@ paths:
   toward the edge, .45; with `hidden` the lens is not drawn): a live light with shadows, the only kind of lamp that lights plants; `door: 'door id'` =
   lit while that door stands open, day or night, as in a fridge; `day: true` = on by day too, for deep rooms that are never used without their lamps);
   lamps come on by themselves at dusk; one that is selected shows a switch (not kept) and sliders for Brightness, in approximate lumens (`lumens` in
-  `app/scene.js`; `part: true` = this bulb is one of several that make one light), and color Temperature, kept in the house's `lights.json` (`{
+  `app/scene-lamps.js`; `part: true` = this bulb is one of several that make one light), and color Temperature, kept in the house's `lights.json` (`{
   "object fridge": .6 }` = times its power in the code, or `{ level, kelvin }`; one entry for all bulbs of an object).
   That is the user's: do not tune lamps by rendering again and again, pick a sensible power and let them set it; leave the file alone when changing a lamp, unless its power changes, and then say so.
   Lamps that should be selected and dimmed as one go into one `object`.
