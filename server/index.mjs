@@ -10,7 +10,9 @@ import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
 import { sheetGeometry } from './pdf.mjs';
 import { VIDEO, STILL, when } from './video.mjs';
-import { admit } from './auth.mjs';
+import { WebSocketServer } from 'ws';
+import { admit, ownPage } from './auth.mjs';
+import { keepDropped } from './dropped.mjs';
 import {
   history,
   change,
@@ -54,6 +56,7 @@ const MOUNTS = [
   ['/lib/three/', 'node_modules/three/build'],
   ['/lib/pdfjs/', 'node_modules/pdfjs-dist'],
   ['/lib/rhino3dm/', 'node_modules/rhino3dm'],
+  ['/lib/xterm/', 'node_modules/@xterm'],
   ['/app/', 'app'],
   ['/kit/', 'kit'],
   ['/houses/', 'houses'],
@@ -885,6 +888,7 @@ async function answer(q) {
     ).catch(oops);
   }
   Object.assign(turn, { on: !!on, at: Date.now() });
+  broadcast({ t: 'turn', on: turn.on });
   return {};
 }
 function sweep(house) {
@@ -1069,7 +1073,7 @@ function contextText() {
   const ah = s.light?.ahead;
   if (ah?.all)
     L.push(
-      `What a door will do to the light is known for ${ah.known} of ${ah.all} doors${ah.kept ? ` (${ah.kept} results kept)` : ''}.${ah.last ? ` Last moved: ${ah.last.door}, ${ah.last.known ? 'known beforehand' : 'NOT known beforehand'}.` : ''}`,
+      `What a door will do to the light is known for ${ah.known} of ${ah.all} doors${ah.kept ? ` (${ah.kept} results kept)` : ''}.${ah.last ? ` Last moved: ${ah.last.door}, ${ah.last.known ? 'known beforehand' : 'NOT known beforehand'}${ah.last.off === undefined ? '' : `; when its finished light came, ${ah.last.off}% of the lit spots still changed by over a tenth`}.` : ''}`,
     );
   const li = s.light,
     took = Math.max(li?.sun || 0, li?.wait || 0);
@@ -1149,6 +1153,11 @@ const API = {
   'POST /api/name': async q => rename(await body(q)),
   'POST /api/add': async q => addRepo(q, await body(q)),
   'POST /api/upload': upload,
+  'POST /api/drop': (q, u) => {
+    // as the terminal itself: only from the viewer's own page on this computer
+    if (!ownPage(q, PORT)) throw Object.assign(new Error('forbidden'), { code: 403 });
+    return keepDropped(q, u.searchParams.get('name'));
+  },
   'POST /api/sheet': async q => saveSheet(await body(q)),
   'POST /api/note': async q => saveNote(await body(q)),
   'POST /api/decide': async q => decide(await body(q)),
@@ -1326,6 +1335,36 @@ const server = http.createServer(async (q, r) => {
     else r.end();
   }
 });
+// Claude Code in the page: what is typed goes to run.mjs, which keeps the terminal (terminal.mjs), and what Claude shows comes back the same way
+const typing = new Map(),
+  sockets = new WebSocketServer({ noServer: true, maxPayload: 4e6 });
+server.on('upgrade', (q, s, head) => {
+  if (q.url !== '/api/terminal' || !ownPage(q, PORT))
+    return s.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+  sockets.handleUpgrade(q, s, head, w => {
+    const id = randomUUID(),
+      pass = m => process.connected && process.send({ id, m });
+    w.on('error', () => w.terminate());
+    if (!process.send)
+      return w.send(
+        JSON.stringify({
+          error:
+            'This viewer was started before it had a terminal. Close Claude Code, run npm start in the house-modeler folder, and open this page again.',
+        }),
+      );
+    typing.set(id, w);
+    w.on('message', d => {
+      try {
+        pass(JSON.parse(String(d)));
+      } catch {}
+    });
+    w.on('close', () => {
+      typing.delete(id);
+      pass({ gone: true });
+    });
+  });
+});
+process.on('message', (/** @type {any} */ o) => typing.get(o.id)?.send(JSON.stringify(o.m)));
 server.on('error', (/** @type {any} */ e) => {
   console.error(
     e.code === 'EADDRINUSE'

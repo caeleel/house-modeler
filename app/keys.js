@@ -1,12 +1,12 @@
 // The keyboard: WASD to walk, shortcuts, R for the pencil
-import { B, $, house, model, mode, S, V, in3d } from './state.js';
+import { B, $, house, model, mode, S, V } from './state.js';
 import { report, kindOf, push } from './report.js';
 import { selbar } from './selected.js';
 import { noting } from './pins.js';
 import { xray } from './circuits.js';
 import { mover, unhand, placing } from './library.js';
 import { onPaper } from './paper.js';
-import { book, snapView } from './stills.js';
+import { snapView } from './stills.js';
 import { flip, before, choose } from './options.js';
 import { photo } from './looks.js';
 import { clean } from './tabs.js';
@@ -20,20 +20,6 @@ const typing = e =>
   e.target.type !== 'range' &&
   e.target.type !== 'checkbox';
 addEventListener('keydown', e => {
-  if (
-    house &&
-    in3d() &&
-    (e.metaKey || e.ctrlKey) &&
-    !e.shiftKey &&
-    !e.altKey &&
-    e.key.toLowerCase() === 'p' &&
-    book?.size() &&
-    !$('book').hidden
-  ) {
-    e.preventDefault();
-    book.print();
-    return;
-  }
   if (house && !typing(e) && (e.metaKey || e.ctrlKey) && !e.altKey && /^[zy]$/i.test(e.key)) {
     const fwd = e.shiftKey || e.key.toLowerCase() === 'y';
     e.preventDefault();

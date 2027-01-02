@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 const here = path.dirname(fileURLToPath(import.meta.url)),
   run = promisify(execFile),
-  OURS = /^(index|photo|pdf|auth|history)\.mjs$/,
+  OURS = /^(index|photo|pdf|auth|history|dropped)\.mjs$/,
   mark = () =>
     fs
       .readdirSync(here)
@@ -16,17 +16,35 @@ const here = path.dirname(fileURLToPath(import.meta.url)),
 let child = null,
   timer = null,
   used = '',
-  busy = false;
+  busy = false,
+  load = null,
+  term = null;
+// Claude Code for the page, started when a page first asks for it. Kept here, so it lives on when index.mjs starts anew
+async function talk({ id, m }) {
+  const back = (to, o) => child?.connected && child.send({ id: to, m: o });
+  try {
+    load ||= import('./terminal.mjs');
+    const { terminal } = await load;
+    term ||= terminal(back);
+    term.take(id, m);
+  } catch (e) {
+    back(id, { error: e.message });
+  }
+}
 function start(now = mark()) {
   used = now;
-  const c = (child = spawn(process.execPath, [path.join(here, 'index.mjs')], { stdio: 'inherit' })),
+  const c = (child = spawn(process.execPath, [path.join(here, 'index.mjs')], {
+      stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+    })),
     at = Date.now();
+  term?.forget();
+  c.on('message', talk);
   c.on('exit', code => {
     if (child !== c) return;
     child = null;
-    if (code === 3) process.exit(3);
-    /* the port is taken, most likely by another copy of this */ if (Date.now() - at > 3000)
-      setTimeout(() => child || busy || start(), 500);
+    /* the port is taken, most likely by another copy of this */
+    if (code === 3 && !term) process.exit(3);
+    if (code === 3 || Date.now() - at > 3000) setTimeout(() => child || busy || start(), 500);
   }); // one that fails at once waits for the next edit
 }
 async function changed() {
@@ -63,5 +81,8 @@ const later = () => {
 }; // several files saved one after the other count as one change
 fs.watch(here, later);
 for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => process.exit(0));
-process.on('exit', () => child?.kill());
+process.on('exit', () => {
+  child?.kill();
+  term?.stop();
+});
 start();

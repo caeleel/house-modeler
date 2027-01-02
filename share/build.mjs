@@ -74,7 +74,10 @@ const quoted = String.raw`('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\`(?:[^\`\\]|\\.)
           resolveDir: path.dirname(a.path),
         };
       }); // the sun needs the latitude, a tenth of a degree is plenty
-      b.onResolve({ filter: /^\/lib\/pdfjs\// }, () => ({ path: 'pdf', namespace: 'none' }));
+      b.onResolve({ filter: /^\/lib\/(pdfjs|xterm)\// }, () => ({
+        path: 'pdf',
+        namespace: 'none',
+      }));
       b.onLoad({ filter: /.*/, namespace: 'none' }, () => ({
         contents: 'export const GlobalWorkerOptions = {}, getDocument = null, OPS = {};',
       }));

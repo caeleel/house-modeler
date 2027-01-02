@@ -49,14 +49,26 @@ export const cover = async fn => {
   const d = $('wait');
   clearTimeout(coverT);
   if (!d.open) {
-    d.showModal();
+    const at = /** @type {HTMLElement} */ (document.activeElement);
+    if (!$('prompt').hidden) {
+      // one can go on writing to Claude meanwhile; only the view is covered
+      for (const k of ['home', 'work']) $(k).inert = true;
+      d.show();
+      if (at?.closest('#prompt')) at.focus();
+    } else d.showModal();
     await new Promise(r => setTimeout(r, 60));
   }
   covers++;
   try {
     return await fn();
   } finally {
-    if (!--covers) coverT = setTimeout(() => d.close(), 1500);
+    if (!--covers)
+      coverT = setTimeout(() => {
+        const at = /** @type {HTMLElement} */ (document.activeElement);
+        for (const k of ['home', 'work']) $(k).inert = false;
+        d.close();
+        if (at?.closest('#prompt')) at.focus(); // closing gives the focus back to what had it before
+      }, 1500);
   }
 }; // it stays a moment, for the next picture
 $('wait').addEventListener('cancel', e => e.preventDefault());
@@ -64,6 +76,7 @@ for (const t of ['keydown', 'keyup'])
   addEventListener(
     t,
     e => {
+      if (e.target.closest?.('#prompt')) return;
       if ($('wait').open && !e.metaKey && !e.ctrlKey && t === 'keydown') {
         e.preventDefault();
         e.stopImmediatePropagation();

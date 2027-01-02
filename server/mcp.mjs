@@ -16,7 +16,8 @@ async function up() {
       () => false,
     );
   if (await ok()) return;
-  if (!child) {
+  // inside the page's terminal the viewer is there already; while it starts anew after an edit, a second one must not take its port
+  if (!child && !process.env.HOUSE_TERMINAL) {
     child = spawn(process.execPath, [path.join(here, 'run.mjs')], { stdio: 'ignore' });
     child.on('exit', () => (child = null));
     child.on('error', () => (child = null));

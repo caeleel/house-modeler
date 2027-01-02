@@ -1,7 +1,8 @@
 // What a door will do to the room, known before it is opened (user: the room changing long after the door is jarring). In quiet moments the solver works out how the light differs with each door the other way round, those nearby that one looks at first (`foresee` in light-gpu.js). When that door moves, the room and the door itself change along with it; the exact light follows and fades in.
-import { becomes, halves, toHalf } from './light-air.js';
+import { becomes, halves, toHalf, SEEN } from './light-air.js';
 
 const MANY = 6, // so many are worked out anew when something else has changed, which makes what is known a little less exact; those not known at all get their turn too
+  PICTURES = 8, // finished light of whole states of the house, some 1 to 3 MB each
   QUIET = 800, // ms
   ROOM = 64e6, // bytes for all that is kept
   ENOUGH = 0.9; // of what a door changes has to be there still, for use in another state of the house
@@ -83,6 +84,7 @@ export class Ahead {
     this.S = scene;
     this.since = 0; // when the page last had something to do
     this.store = new Store();
+    this.pictures = new Map(); // state of the house -> its finished light, the newest last: a door that goes back to how it stood gets just that, also when nobody had time to work it out beforehand
     this.clear();
   }
   // an edit: what moves now goes on without
@@ -109,6 +111,52 @@ export class Ahead {
       .map(d => +d.t.toFixed(2))
       .join();
     return [S.house, this.base, sun, door, others].join('|');
+  }
+  // the state of the house with all doors, `door` standing at `goal`
+  whole(sun, door, goal) {
+    return [
+      this.state('', sun).split('|', 3).join('|'),
+      [...this.S.dyn.values()].map(d => +(d.d.door === door ? goal : d.t).toFixed(2)).join(),
+    ].join('|');
+  }
+  picture(door, goal, sun = this.sun()) {
+    const at = this.S.soft.now,
+      p = at?.spots && this.pictures.get(this.whole(sun, door, goal));
+    return p && p.spots === at.spots && p.img.length === this.S.tex.image.data.length
+      ? p.img
+      : null;
+  }
+  // keeps the light once it is finished. A copy: what shows is written over while a door moves
+  remember() {
+    const { S } = this,
+      L = S.soft,
+      img = L.now?.img;
+    if (!img || img === this.newest || !L.whole || L.waiting || L.owed || L.quiet || S.moved)
+      return;
+    if (!S.baked?.own || S.wantLight !== S.baked.h || [...S.dyn.values()].some(d => d.going))
+      return;
+    this.newest = img;
+    const key = this.whole(this.sun());
+    this.pictures.delete(key);
+    this.pictures.set(key, { img: img.slice(), spots: L.now.spots });
+    if (this.pictures.size > PICTURES) this.pictures.delete(this.pictures.keys().next().value);
+    this.judge(img);
+  }
+  // how much still changed when the finished light came, in hundredths of all spots that are lit: told to Claude
+  judge(img) {
+    const { fade } = this.S;
+    if (!this.last || this.last.off !== undefined || fade?.to !== img) return;
+    const H = halves();
+    let n = 0,
+      off = 0;
+    for (let i = 1; i < img.length; i += 4) {
+      const a = H[fade.from[i]],
+        b = H[img[i]];
+      if (Math.max(a, b) < 0.01) continue;
+      n++;
+      if (Math.abs(a - b) > 0.1 * Math.max(a, b)) off++;
+    }
+    this.last.off = +((100 * off) / Math.max(1, n)).toFixed(1);
   }
   // what is known about a door, at the places the light has now: { idx, shut, open }, exact = for just this state, or null
   find(door, sun = this.sun()) {
@@ -149,6 +197,7 @@ export class Ahead {
   tick(t) {
     const { S } = this,
       L = S.soft;
+    this.remember();
     if (!S.calm) this.since = t;
     if (!(t - this.since > QUIET)) return;
     this.since = t; // and look again after as long
@@ -168,10 +217,10 @@ export class Ahead {
     }
     const list = [];
     for (const [i, [door]] of [...far].sort((a, b) => a[1] - b[1]).entries()) {
-      const goal = [...S.dyn.values()].find(d => d.d.door === door).t > 0.5 ? 0 : 1,
+      const goal = this.other(door),
         k = this.find(door, sun),
         key = this.state(door, sun);
-      if (k && (k.exact || i >= MANY)) continue;
+      if ((k && (k.exact || i >= MANY)) || this.picture(door, goal, sun)) continue;
       const m = S.doorAhead(door, goal);
       if (m) list.push({ door, goal, sun, key, ...m });
     }
@@ -180,12 +229,15 @@ export class Ahead {
     this.asked = asked;
     L.ahead(list);
   }
+  other(door) {
+    return [...this.S.dyn.values()].find(d => d.d.door === door).t > 0.5 ? 0 : 1;
+  }
   // for the `<viewer>` note
   told() {
     const all = new Set([...this.S.dyn.values()].map(d => d.d.door).filter(Boolean));
     const sun = this.S.model ? this.sun() : '';
     return {
-      known: [...all].filter(d => this.find(d, sun)).length,
+      known: [...all].filter(d => this.find(d, sun) || this.picture(d, this.other(d), sun)).length,
       all: all.size,
       last: this.last,
       kept: this.store.all.size,
@@ -212,9 +264,15 @@ export class Ahead {
   begin(door, goal) {
     if (this.now.has(door)) return true;
     const { S } = this,
-      k = this.find(door),
+      img = this.picture(door, goal),
+      k = !img && this.find(door),
       t0 = [...S.dyn.values()].find(d => d.d.door === door)?.t;
     this.last = { door, known: false };
+    if (img && t0 !== undefined) {
+      this.last.known = true;
+      this.now.set(door, { t0, goal, ...this.toward(img) });
+      return true;
+    }
     if (!k || t0 !== 1 - goal) return false;
     if (S.fade) S.showLight(S.fade.to);
     this.last.known = true;
@@ -233,6 +291,24 @@ export class Ahead {
       }
     this.now.set(door, { t0, goal, idx, from, to });
     return true;
+  }
+  // from what shows now to a whole picture, where they differ
+  toward(img) {
+    const { S } = this;
+    S.fade = null;
+    const H = halves(),
+      I = S.tex.image.data,
+      on = [],
+      off = i => Math.abs(I[i] - img[i]) > SEEN;
+    for (let i = 0; i < img.length; i += 4) if (off(i) || off(i + 1) || off(i + 2)) on.push(i / 4);
+    const idx = Uint32Array.from(on),
+      pick = a => {
+        const o = new Float32Array(idx.length * 3);
+        for (let i = 0; i < idx.length; i++)
+          for (let c = 0; c < 3; c++) o[i * 3 + c] = H[a[idx[i] * 4 + c]];
+        return o;
+      };
+    return { idx, from: pick(I), to: pick(img) };
   }
   step() {
     if (!this.now.size) return;

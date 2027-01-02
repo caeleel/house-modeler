@@ -46,11 +46,19 @@ const HEAD = {
 };
 const form = bad =>
   `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>House modeler</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;background:#f1f2ef;color:#1f2422;font:15px/1.45 system-ui,sans-serif}form{display:grid;gap:10px;width:min(280px,80vw)}label{font-size:18px;font-weight:600}input,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #cfd4cf;box-sizing:border-box;width:100%}button{background:#1f2422;color:#fff;cursor:pointer}p{margin:0;color:#a33}</style><form method="post" action="/login"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required autofocus><button>Open</button>${bad ? `<p role="alert">${bad}</p>` : ''}</form></html>`;
+const names = port => [`localhost:${port}`, `127.0.0.1:${port}`],
+  bare = o => o.replace(/^https?:\/\//, ''),
+  // a tunnel or proxy adds x-forwarded headers, also when it passes itself off as localhost: such a request is never taken for one from this computer
+  near = (H, port) =>
+    names(port).includes(H.host) &&
+    !Object.keys(H).some(k => k === 'forwarded' || k.startsWith('x-forwarded'));
+// The terminal (terminal.mjs) gives whoever has it this whole computer, so the password does not open it: only the viewer's own page, on this computer. Browsers let any site open a socket to localhost, hence the origin
+export const ownPage = (q, port) =>
+  near(q.headers, port) && !!q.headers.origin && names(port).includes(bare(q.headers.origin));
 // true: go on; false: it has been answered here
 export async function admit(q, r, port) {
   const H = q.headers,
-    here = [`localhost:${port}`, `127.0.0.1:${port}`],
-    bare = o => o.replace(/^https?:\/\//, ''),
+    here = names(port),
     end = (code, text, head = {}) => {
       r.writeHead(code, {
         'content-type': 'text/plain; charset=utf-8',
@@ -62,10 +70,7 @@ export async function admit(q, r, port) {
     },
     no = (code, error) =>
       end(code, JSON.stringify({ error }), { 'content-type': 'application/json' });
-  // a tunnel or proxy adds x-forwarded headers, also when it passes itself off as localhost: such a request is never taken for one from this computer
-  const local =
-    here.includes(H.host) &&
-    !Object.keys(H).some(k => k === 'forwarded' || k.startsWith('x-forwarded'));
+  const local = near(H, port);
   q.here = local;
   if (local) return !H.origin || here.includes(bare(H.origin)) || no(403, 'forbidden');
   const o = saved();

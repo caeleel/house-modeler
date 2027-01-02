@@ -4,7 +4,8 @@ A local tool for turning plans, elevations and photos into a walkable 3D model.
 The tool is made for architects (user): use the usual terms of the trade, and explain them only when asked.
 About the tool's own code, use plain words.
 Give dimensions as feet and inches.
-The user looks at http://localhost:5180 and talks to you here.
+The user looks at http://localhost:5180 and talks to you in a window of that page (Cmd+P, Ctrl+P on Windows), or in a terminal of their own.
+The viewer (`npm start`) runs you in that window; `HOUSE_TERMINAL` is set there.
 
 ## How you see what they see
 
@@ -15,8 +16,9 @@ The user looks at http://localhost:5180 and talks to you here.
   All but `sheet_geometry` and `check_model` need the page open in a browser.
   Take pictures only through these, in the user's own page, which is covered and takes no input meanwhile: a second browser with a full house freezes their computer (user).
 - Edits to `houses/` and `kit/` show in the page by themselves, without a reload.
-  Edits to `app/` load when the user next clicks back into the page (not while it holds drawings or an open note; then it needs a reload); edits to `server/` load by themselves within some 2 seconds (`server/run.mjs` restarts the server, `server/mcp.mjs` reloads `server/tools.mjs`), unless they have a syntax error.
-  Only a change to `mcp.mjs`, `run.mjs` or `client.mjs` themselves needs `/mcp`: avoid it, users should not have to.
+  Edits to `app/` load when the user next clicks back into the page, or when your answer ends while they are in it (not while it holds drawings or an open note; then it needs a reload); edits to `server/` load by themselves within some 2 seconds (`server/run.mjs` restarts the server, `server/mcp.mjs` reloads `server/tools.mjs`), unless they have a syntax error.
+  Only a change to `mcp.mjs` or `client.mjs` themselves needs `/mcp`, and one to `run.mjs` or `terminal.mjs` a new `npm start`, which ends the Claude in the page: avoid both, users should not have to.
+  Never stop the viewer server from the page's window: you run inside it.
 - From other computers (`server/auth.mjs`): this computer needs no password; everyone else, as through ngrok, is refused until the user sets one with `npm run password` in a terminal of their own (never ask for it in the chat; `-- off` takes it away).
   Whoever has it can see and change every house.
 

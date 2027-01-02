@@ -14,16 +14,18 @@ You need [Node.js](https://nodejs.org) 24, Claude Code, and a browser with WebGL
 git clone https://github.com/caeleel/house-modeler.git
 cd house-modeler
 npm install
-claude
+npm start
 ```
 
-Claude Code asks whether to trust the folder and use its `house` tools; say yes. Then open http://localhost:5180. To look around without Claude, run `npm start` instead and open the sample cabin.
+Then open http://localhost:5180 and press Cmd+P (Ctrl+P on Windows): Claude Code opens in a window, which you can move, resize or dock to the right side. The button beside History does the same. The first time it asks you to sign in, whether to trust the folder and whether to use its `house` tools; say yes. Cmd+P again closes it, and Claude goes on working. It ends when you stop `npm start`; `/resume` brings a conversation back.
+
+You can also run `claude` in a terminal as before; it starts the viewer if needed. The window opens only on the computer the viewer runs on, not through a tunnel.
 
 ## Make a house
 
 1. On the first page, type a name and press Create.
 2. Drop in PDFs, photos, videos or 3D files. Pin notes on them for anything a drawing does not say.
-3. In Claude Code, ask it to build the house from your files.
+3. Press Cmd+P and ask Claude to build the house from your files.
 4. Walk around and ask for changes. Whatever you have selected or are looking at is what "this" means.
 
 Claude lists what it had to assume in the house's `NOTES.md`. Check those against the real house. This is for exploring ideas, not for construction drawings.

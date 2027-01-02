@@ -37,7 +37,9 @@ import { ink } from './ink.js';
 import { cover, COMMANDS } from './commands.js';
 import './nav.js';
 import './keys.js';
+import { inPrompt } from './prompt.js';
 
+let loaded = null; // the page's own code as it came (fresh, below)
 const es = B ? {} : new EventSource(`/api/events?client=${client}`);
 es.onmessage = async e => {
   const o = JSON.parse(e.data);
@@ -48,6 +50,7 @@ es.onmessage = async e => {
     else if (house) hold();
     if (house) hist.refresh();
   }
+  if (o.t === 'turn' && !o.on && document.hasFocus()) fresh(); // with Claude in the page one never comes back to it from a terminal
   if (o.t === 'history' && o.house === house) hist.refresh();
   if (past.v && /^(reminders|photobook|lights|choices)$/.test(o.t)) return;
   if (o.t === 'choices' && o.house === house && info) chosen().catch(() => {});
@@ -254,6 +257,7 @@ const own = () =>
       'open.js',
       'view.js',
       'keys.js',
+      'prompt.js',
       'lens.js',
       'rule.js',
       'ink.js',
@@ -267,19 +271,21 @@ const own = () =>
   )
     .then(t => t.join(''))
     .catch(() => null);
-const loaded = !B && (await own());
-if (!B)
-  addEventListener('focus', async () => {
-    const now = await own();
-    if (
-      !loaded ||
-      !now ||
-      now === loaded ||
-      marks.length ||
-      document.activeElement?.matches('input[type=text], input:not([type]), textarea')
-    )
-      return;
-    await push();
-    sessionStorage.hmMode = mode;
-    location.reload();
-  });
+async function fresh() {
+  const now = loaded && (await own());
+  if (
+    !now ||
+    now === loaded ||
+    marks.length ||
+    (!inPrompt() &&
+      document.activeElement?.matches('input[type=text], input:not([type]), textarea'))
+  )
+    return;
+  await push();
+  sessionStorage.hmMode = mode;
+  location.reload();
+}
+if (!B) {
+  loaded = await own();
+  addEventListener('focus', fresh);
+}
