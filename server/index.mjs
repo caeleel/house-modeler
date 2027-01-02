@@ -1017,6 +1017,11 @@ function contextText() {
     L.push(
       `The last edit held the page up for ${(held / 1000).toFixed(1)} s: building the model ${Math.round(ed.build)} ms, its shapes ${Math.round(ed.scene)} ms, the first picture ${Math.round(ed.draw || 0)} ms (before that, loading the code ${Math.round(ed.load)} ms).`,
     );
+  const se = s.light?.settled;
+  if (se)
+    L.push(
+      `After the last edit the light settled in ${(se.all / 1000).toFixed(1)} s: laying out ${Math.round(se.lay)} ms, handing it to the solver ${Math.round(se.alter)} ms, tracing ${Math.round(se.rays)} ms (${se.fresh} new nodes), adding up ${Math.round(se.sum)} ms.`,
+    );
   const li = s.light,
     took = Math.max(li?.sun || 0, li?.wait || 0);
   if (li && (!li.chip || took > 2))

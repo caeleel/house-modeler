@@ -9,6 +9,7 @@ import { Mirror, mir, polish } from './mirror.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Light } from './light.js';
 import { daylight } from './light-core.js';
+import { Lights, Pool, alike } from './keep.js';
 import { PATTERNS, draw, surface } from './textures.js';
 import { kelvinOf, tint } from '../kit/lamps.js';
 import { plantMaterial, mark } from './plants.js';
@@ -91,6 +92,7 @@ function pattern(kind) {
 const LIT = THREE.ShaderChunk.lights_fragment_maps
   .replace(/iblIrradiance \+= .*;/, '')
   .replace(/$/, '\n#ifdef GLAZED\nradiance *= sGlint;\n#endif\n')
+  .replace('= lightMapTexel.rgb', '= ( vLent.g > 0. ? vLent : lightMapTexel.rgb )')
   .replace('irradiance += lightMapIrradiance;', 'irradiance += max( lightMapIrradiance, fill );')
   .replace(
     /radiance \+= getIBLRadiance\((.*)\);/g,
@@ -178,6 +180,9 @@ const lit = (o, x, shade, shiny) => {
   o.onBeforeCompile = s => {
     s.uniforms.white = white;
     s.uniforms.fill = fill;
+    /* `lent`: light of a new piece until it has its own, see `borrow`. Pieces without it read 0 there */ s.vertexShader =
+      'attribute vec3 lent; varying vec3 vLent;\n' +
+      s.vertexShader.replace('#include <uv_vertex>', m => `${m}\nvLent = lent;`);
     if (x) {
       Object.assign(s.uniforms, x.uniforms);
       s.fragmentShader = s.fragmentShader
@@ -193,7 +198,7 @@ const lit = (o, x, shade, shiny) => {
         pol.head + s.fragmentShader.replace('#include <aomap_fragment>', m => `${pol.code}\n${m}`);
     }
     s.fragmentShader =
-      'uniform vec3 white, fill; uniform float mark;\n' +
+      'uniform vec3 white, fill; uniform float mark; varying vec3 vLent;\n' +
       s.fragmentShader
         .replace('#include <lights_fragment_maps>', LIT)
         .replace(
@@ -211,6 +216,17 @@ const linear = hex => {
   const c = new THREE.Color(hex);
   return [c.r, c.g, c.b].map(v => Math.min(0.85, v * 0.95));
 };
+
+const hashes = new WeakMap(),
+  hashOf = a => {
+    let h = hashes.get(a);
+    if (h === undefined) {
+      h = 7;
+      for (let i = 0; i < a.length; i++) h = Math.imul(h ^ Math.round(a[i] * 1000), 16777619);
+      hashes.set(a, h);
+    }
+    return h;
+  }; // a kept model brings the same arrays again
 
 export class Scene {
   constructor(canvas, onChange) {
@@ -231,13 +247,7 @@ export class Scene {
     this.sun.shadow.bias = -0.00004;
     this.scene.add(this.sun, this.sun.target);
     this.soft = new Light(
-      img => {
-        this.tex.image.data = img;
-        this.unlift();
-        this.lit = (this.lit || 0) + 1;
-        this.tex.needsUpdate = true;
-        this.dirty = true;
-      },
+      (img, soft) => this.showLight(img, soft),
       () => {
         if (this.wantLight) {
           this.baked = this.wantLight = null;
@@ -245,6 +255,7 @@ export class Scene {
         }
       },
     );
+    this.soft.zone = (x, y, z) => this.roomAt([x, y, z])?.id ?? '';
     this.soft.evening = () => (this.model ? this.lampsOn([0, 0, -1]) : []);
     /* what will be lit after dark, to get that ready beforehand */ this.plantLight = {
       sky: { value: new THREE.Vector3() },
@@ -274,6 +285,23 @@ export class Scene {
     this.keys = new Set();
     this.sel = [];
     this.texCache = new Map();
+    // what was shown a moment ago, for flipping back (keep.js): shapes, some three times their own numbers with the model's and those on the graphics chip, materials by count, and light
+    const shapes = m => new Set([m.geometry, m.userData.full, m.userData.loose].filter(Boolean));
+    this.shapes = new Pool(
+      16e7,
+      m =>
+        [...shapes(m)].reduce(
+          (s, g) => s + Object.values(g.attributes).reduce((s, a) => s + a.array.byteLength, 0) * 3,
+          0,
+        ),
+      m => shapes(m).forEach(g => g.dispose()),
+    );
+    this.paints = new Pool(
+      40,
+      () => 1,
+      s => (this.cast ||= []).push(s.o),
+    );
+    this.lights = new Lights();
     this.drawn = {};
     this.loading = new Set();
     this.hour = 14;
@@ -485,9 +513,52 @@ export class Scene {
       this.dirty = true;
     }
   }
+  // For the light until the new one is there: a piece that only got another material keeps what it had, and where something went or moved away, what it stood on is uncovered (`freed`, see `uncover` in light.js)
+  changed(gone, kept) {
+    const left = gone.filter(
+        m => m !== this.ground && !m.userData.part.plant && !kept.has(m.geometry),
+      ),
+      by = new Map(),
+      name = m => {
+        const { kind, id, pos, idx } = m.userData.part;
+        return `${kind} ${id} ${pos.length} ${idx.length} ${pos[0]} ${pos[1]} ${pos[2]}`;
+      };
+    for (const m of left) by.set(name(m), m);
+    for (const m of this.root.children) {
+      if (m.userData.part.plant || m.geometry.attributes.uv1) continue;
+      const k = name(m),
+        o = by.get(k),
+        [a, b] = [o?.userData.part, m.userData.part];
+      if (
+        !o?.geometry.attributes.uv1 ||
+        !['pos', 'nor', 'idx'].every(e => a[e].every((v, i) => v === b[e][i]))
+      )
+        continue;
+      by.delete(k);
+      left.splice(left.indexOf(o), 1);
+      for (const e of ['uv1', 'lent']) {
+        const l = o.geometry.attributes[e];
+        if (l) m.geometry.setAttribute(e, new THREE.BufferAttribute(l.array, l.itemSize));
+      }
+      this.fresh = true;
+    }
+    this.freed = [];
+    for (const m of left) {
+      const b = m.geometry.boundingBox;
+      if (!b || m.userData.part.context) continue;
+      const size = b.getSize(new THREE.Vector3());
+      if (size.x * size.y * size.z < 600)
+        this.freed.push([b.min.x, -b.max.z, b.min.y, b.max.x, -b.min.z, b.max.y]);
+      /* larger ones, as all the siding in one piece, hold half the house */
+    }
+  }
   setModel(model, house) {
     if (house !== this.house) {
       this.soft.clear();
+      this.fade = null;
+      this.shapes.clear();
+      this.paints.clear();
+      this.lights.clear();
       this.expo = null;
       this.baked = null;
       this.wantLight = null;
@@ -498,13 +569,7 @@ export class Scene {
       kept = new Set(),
       stock = this.stock || new Map(),
       next = (this.stock = new Map()); // what an edit leaves as it was keeps its shape on the graphics chip and its material. Made anew, every move of a chair sent the whole house to the chip and had the browser write all drawing programs again, while the page stood still
-    const nameOf = p => `${p.kind}|${p.id}|${p.mat}|${p.dyn?.key || ''}|${!!p.dyn?.grip}`,
-      alike = (a, b) => {
-        if (a === b) return true;
-        if (!a || !b || a.length !== b.length) return false;
-        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-        return true;
-      };
+    const nameOf = p => `${p.kind}|${p.id}|${p.mat}|${p.dyn?.key || ''}|${!!p.dyn?.grip}`;
     if (same)
       for (const m of gone) {
         const k = nameOf(m.userData.part);
@@ -512,19 +577,26 @@ export class Scene {
         else spare.set(k, [m]);
       }
     const twin = p => {
-      if (p.dyn?.into !== undefined) return null;
-      /* the slats of a shutter change their shape as they move */ const l = spare.get(nameOf(p)),
-        i = l
-          ? l.findIndex(m => {
-              const q = m.userData.part;
-              return (
-                !!q.plant === !!p.plant &&
-                m.userData.folds === !!model.materials[p.mat].folds &&
-                ['pos', 'nor', 'uv', 'idx', 'shade', 'tone'].every(k => alike(q[k], p[k]))
-              );
-            })
-          : -1;
-      return i < 0 ? null : l.splice(i, 1)[0];
+      if (p.dyn?.into !== undefined || !same) return null;
+      /* the slats of a shutter change their shape as they move */ const name = nameOf(p),
+        l = spare.get(name),
+        fits = m => {
+          const q = m.userData.part;
+          return (
+            !!q.plant === !!p.plant &&
+            m.userData.folds === !!model.materials[p.mat].folds &&
+            ['pos', 'nor', 'uv', 'idx', 'shade', 'tone'].every(k => alike(q[k], p[k]))
+          );
+        },
+        i = l ? l.findIndex(fits) : -1;
+      if (i >= 0) return l.splice(i, 1)[0];
+      const back = this.shapes.take(name, fits);
+      /* its places in the picture of the light are those of back then */ for (const k of [
+        'uv1',
+        'lent',
+      ])
+        back?.geometry.deleteAttribute(k);
+      return back;
     };
     this.root.clear();
     for (const [k, t] of this.texCache)
@@ -548,11 +620,11 @@ export class Scene {
         if (mats.has(name)) return mats.get(name);
         const d = model.materials[name],
           key = `${d.image ? readAs(house) : ''}${JSON.stringify(d)}`,
-          old = stock.get(name);
+          old = stock.get(name)?.key === key ? stock.get(name) : this.paints.take(`${name}|${key}`);
         let o;
-        if (same && old?.key === key) {
+        if (same && old) {
           o = old.o;
-          stock.delete(name);
+          if (stock.get(name) === old) stock.delete(name);
           mats.set(name, o);
           o.color.copy(old.color);
           /* a color may have been tried on it */ if (o.emissive) {
@@ -618,13 +690,24 @@ export class Scene {
         this.dyn.get(p.dyn.key).m.push(m);
       }
     }
-    for (const m of gone)
-      for (const g of new Set([m.geometry, m.userData.full, m.userData.loose]))
-        if (g && !kept.has(g)) g.dispose();
-    this.cast = [
-      ...(this.cast || []),
-      ...[...stock.values()].map(s => s.o),
-    ]; /* let go after the next picture, so that new materials can take over their drawing programs */
+    this.changed(gone, kept);
+    for (const m of gone) {
+      const whole = [m.geometry, m.userData.full, m.userData.loose].filter(Boolean);
+      if (
+        same &&
+        m !== this.ground &&
+        m.userData.part.dyn?.into === undefined &&
+        !whole.some(g => kept.has(g))
+      )
+        this.shapes.put(nameOf(m.userData.part), m);
+      else for (const g of new Set(whole)) if (!kept.has(g)) g.dispose();
+    }
+    if (same) for (const [name, s] of stock) this.paints.put(`${name}|${s.key}`, s);
+    else
+      this.cast = [
+        ...(this.cast || []),
+        ...[...stock.values()].map(s => s.o),
+      ]; /* let go after the next picture, so that new materials can take over their drawing programs */
     // door leaves as things to bump into: the outline of each, closed
     for (const d of this.dyn.values()) {
       const w =
@@ -1043,12 +1126,6 @@ export class Scene {
     this.beams(M.lamps);
     const on = this.lampsOn();
     this.shine(on);
-    for (const p of parts) {
-      p.pos = new Float32Array(p.pos);
-      p.nor = new Float32Array(p.nor);
-      p.idx = new Uint32Array(p.idx);
-      if (p.weave) p.weave = new Float32Array(p.weave);
-    }
     const stand = meshes.map(m => this.stood(m)),
       lampH = M.lamps.flatMap(l => [...l.rgb, ...l.at, ...(l.dir || []), ...(l.cone || [])]),
       own = parts.map((p, i) => {
@@ -1058,8 +1135,22 @@ export class Scene {
           },
           q = meshes[i]?.userData.part,
           a = stand[i] != null ? (q.flat || q).pos : p.pos;
+        // what its grids and the rays depend on, for light-patch.js; its color does not count
+        p.stand = stand[i] ?? null;
+        p.mark = [
+          q ? `${q.kind} ${q.id} ${q.dyn?.key || ''}${q.dyn?.grip ? ' grip' : ''}` : p.key,
+          hashOf(a),
+          hashOf(stand[i] != null ? (q.flat || q).nor : p.nor),
+          hashOf(p.idx),
+          p.idx.length,
+          p.weave ? hashOf(p.weave) : '',
+          ...[p.glass, p.inner, p.thin, p.pierced, p.join, p.rough, p.far, p.glow].map(v => +!!v),
+          p.frost || 0,
+          p.level || '',
+          typeof p.step === 'number' ? p.step : '',
+        ].join('|');
         for (const c of p.key) mix(c.charCodeAt(0));
-        for (let i = 0; i < a.length; i++) h = Math.imul(h ^ Math.round(a[i] * 1000), 16777619);
+        mix(hashOf(a) / 1000);
         p.rgb.forEach(mix);
         (p.glow || []).forEach(mix);
         mix(p.glass ? 1 : 2);
@@ -1078,29 +1169,99 @@ export class Scene {
       this.soft.sun(this.dir, on);
       return;
     } // an edit that changes nothing visible keeps its light
-    if ([...meshes, this.ground].some(m => !m.geometry.attributes.uv1))
-      this.placeLight(this.borrow(keys, spots, meshes));
-    if (this.wantLight === h && this.soft.waiting) return;
-    this.wantLight = h;
-    this.soft.bake(parts, this.dir, M.lamps, on, b => {
-      const old = this.tex;
-      this.tex = this.gridTexture(b.img, b.width, b.height);
-      this.baked = {
-        h,
-        luv: b.luv,
-        keys,
-        spots,
-        own,
-        lampH,
-        stand,
-        first: stand,
-        clear: parts.map(p => (p.glass && !p.inner) || !!p.frost),
-      };
-      this.placeLight(b.luv);
+    if (
+      this.baked &&
+      this.baked.h === this.wantLight &&
+      this.soft.whole &&
+      !this.soft.waiting &&
+      this.soft.now?.done
+    )
+      this.lights.put({ ...this.baked, sky: this.soft.sky, baked: this.baked, now: this.soft.now });
+    const show = b => {
+        const old = this.tex;
+        this.fade = null;
+        this.tex = this.gridTexture(b.img, b.width, b.height);
+        this.baked = {
+          h,
+          luv: b.luv,
+          keys,
+          spots,
+          own,
+          lampH,
+          stand,
+          first: b.first || stand,
+          uid: b.uid,
+          clear: parts.map(p => (p.glass && !p.inner) || !!p.frost),
+        };
+        this.placeLight(b.luv);
+        old?.dispose();
+        this.lit = (this.lit || 0) + 1;
+        this.dirty = true;
+      },
+      bake = ({ dir, on }, quiet) => {
+        this.soft.bake(parts, dir, M.lamps, on, show, quiet);
+      },
+      sky = { dir: this.dir, on },
+      again = this.lights.take(h, sky);
+    if (again) {
+      // shown a moment ago
+      const old = this.tex,
+        { now, baked } = again;
+      this.fade = this.freed = null;
+      this.fresh = false;
+      this.wantLight = h;
+      this.baked = baked;
+      this.tex = this.gridTexture(now.img, now.width, now.img.length / 4 / now.width);
+      for (const d of this.dyn.values()) if (!d.going) d.lent = false;
+      this.placeLight(baked.luv);
       old?.dispose();
       this.lit = (this.lit || 0) + 1;
       this.dirty = true;
-    }); // the view goes on with the old light until the grids are laid out
+      this.soft.restore(now, sky, s => bake(s, true));
+      return;
+    }
+    if (this.freed?.length && this.soft.uncover(this.freed)) this.showLight(this.soft.now.img);
+    this.freed = null;
+    if (this.fresh || [...meshes, this.ground].some(m => !m.geometry.attributes.uv1))
+      this.placeLight(this.borrow(keys, spots, meshes), true);
+    this.fresh = false;
+    if (this.wantLight === h && this.soft.waiting) return;
+    this.wantLight = h;
+    bake(sky); // the view goes on with the old light until the grids are laid out
+  }
+  // another picture of the light, over what shows now: at once, or softly, over some half a second
+  showLight(img, soft) {
+    const I = this.tex.image;
+    this.fade = null;
+    if (
+      soft &&
+      I.data.length === img.length &&
+      ![...(this.dyn?.values() || [])].some(d => d.lent)
+    ) {
+      this.fade = { from: I.data.slice(), to: img, t: 0 };
+      I.data = this.fade.from.slice();
+      return;
+    } /* not with a door that borrows light: its own faces were black until now */
+    I.data = img;
+    this.unlift();
+    this.lit = (this.lit || 0) + 1;
+    this.tex.needsUpdate = true;
+    this.dirty = true;
+  }
+  fading(dt) {
+    const { from, to } = this.fade,
+      t = (this.fade.t += dt / 0.6);
+    if (t >= 1) return this.showLight(to);
+    const q = t * t * (3 - 2 * t),
+      d = this.tex.image.data;
+    for (let i = 0; i < d.length; i++) d[i] = from[i] + (to[i] - from[i]) * q;
+    /* half floats count up evenly with the logarithm of the light, near enough: even steps for the eye */ this.tex.needsUpdate = true;
+    this.dirty = true;
+  }
+  // finished light, all of it showing: for pictures and photos
+  async settled() {
+    await this.soft.settled();
+    if (this.fade) this.showLight(this.fade.to);
   }
   // one number for all the light depends on: what every part is, and how far each door stands open
   mixed({ own, stand, lampH }) {
@@ -1130,7 +1291,8 @@ export class Scene {
         k = stand[i] - b.first[i];
       if (this.tips(d, list[i].userData.part.pos)) return false;
       /* laid out anew */ moves.push({
-        part: i,
+        part: b.uid?.[i] ?? i,
+        stand: stand[i],
         door: d.door,
         ...(d.kind === 'slide'
           ? { by: [d.by[0] * k, d.by[1] * k] }
@@ -1144,9 +1306,10 @@ export class Scene {
     return true;
   }
   // where each corner of each surface sits in the picture of the light; the last one is the ground
-  placeLight(luv) {
+  placeLight(luv, lent) {
     this.lightMeshes.forEach((m, k) => {
       const g = m.geometry;
+      if (!lent && g.attributes.lent) g.deleteAttribute('lent');
       if (g.attributes.uv1?.array !== luv[k])
         g.setAttribute('uv1', new THREE.BufferAttribute(luv[k], 2));
     });
@@ -1168,10 +1331,11 @@ export class Scene {
     this.setLightMap(this.tex);
     for (const d of this.dyn.values()) if (d.lent) this.lift(d);
   }
-  // until an edit has its own light: what kept its shape keeps its light, and what is new or changed takes one spot of light from what it was, or from the nearest surface
+  // until an edit has its own light: what kept its shape keeps its light, and what is new or of another shape takes, corner by corner, the light in the air around it (`lent`), or where that is unknown one spot of the nearest surface
   borrow(keys, spots, meshes) {
     const o = this.baked,
-      at = o && new Map(o.keys.map((k, i) => [k, i]));
+      at = o && new Map(o.keys.map((k, i) => [k, i])),
+      end = performance.now() + 150; // what is left over by then takes the one spot
     return keys.map((k, i) => {
       const n = (meshes[i]?.geometry.attributes.position.count ?? 6) * 2,
         out = new Float32Array(n).fill(0.5);
@@ -1181,6 +1345,22 @@ export class Scene {
       /* kept from before the edit, its light too. By name it could get that of another piece: cushions and their piping share one, and went black */ let j =
         at.get(k);
       if (j !== undefined && o.luv[j].length === n) return o.luv[j];
+      const p = meshes[i]?.userData.part,
+        air = p && this.soft.air;
+      if (air && !p.dyn) {
+        const c = new Float32Array((n / 2) * 3),
+          all = new Map();
+        let ok = true;
+        for (let q = 0; ok && q < n / 2; q++) {
+          const v = p.idx[q] * 3;
+          if (q % 64 === 0 && performance.now() > end) ok = false;
+          if (!all.has(v)) all.set(v, air.near(p.pos.slice(v, v + 3), p.nor.slice(v, v + 3)));
+          const l = all.get(v);
+          ok = !!l;
+          if (l) for (let e = 0; e < 3; e++) c[q * 3 + e] = Math.max(1e-4, l[e]);
+        }
+        if (ok) meshes[i].geometry.setAttribute('lent', new THREE.BufferAttribute(c, 3));
+      }
       if (j === undefined) {
         let d = 1e9;
         o.spots.forEach((p, q) => {
@@ -2534,6 +2714,8 @@ export class Scene {
       this.moved = false;
       if (!this.shiftLight()) this.relight();
     }
+    if (this.fade) this.fading(dt);
+    if (this.soft.owed && t - this.soft.since > 5000 && !this.keys.size) this.soft.pay();
     if (this.led) this.led(dt); /* a guest's view, moved by the host's (share.js) */
     else if (this.mode === 'walk') {
       const K = this.keys,
@@ -2688,7 +2870,7 @@ export class Scene {
   async still(width, height) {
     const cam = this.framed(width / height);
     /* as it was when the button was pressed, even when the light still has to finish */ await Promise.all(
-      [...this.loading, this.soft.settled(), this.warming],
+      [...this.loading, this.settled(), this.warming],
     );
     const R = this.R,
       pr = R.getPixelRatio(),
@@ -2753,7 +2935,7 @@ export class Scene {
       if (!this.canvas.hidden) this.draw();
       return { url, center: c };
     }
-    await Promise.all([...this.loading, this.soft.settled(), this.warming]);
+    await Promise.all([...this.loading, this.settled(), this.warming]);
     const cam = new THREE.PerspectiveCamera(fov, width / height, 0.1, 2000);
     cam.position.copy(T(eye));
     cam.lookAt(T(target));

@@ -10,14 +10,30 @@ paths:
 
 Lighting: the sun is a live light with sharp shadows.
 Soft light (sky and all bounces) is worked out on grids of nodes on every surface (`app/light-core.js`).
-A worker lays the grids out (`app/light-prep.js`), so the page does not freeze: the old light stays on until then, and new pieces borrow a spot of it (`borrow` in `app/scene.js`).
+A worker lays the grids out (`app/light-prep.js`), so the page does not freeze: the old light stays on until then, and new pieces take the light in the air around them.
+That is `app/light-air.js`: what a surface at some place, facing some way, would get, judged by the lit nodes around it in the same room.
+Clients take fright at black or wrongly colored pieces (user), so nothing may jump: a new shape gets it corner by corner (`lent`, `borrow` in `app/scene.js`), one that only changed its material keeps what it had (`changed`), nearly black spots that something stood on are lit dimly (`uncover`), the new grids start from the same (`guess`), and light that follows an edit fades in over half a second (`showLight`); another time of day or a lamp shows at once.
+It may take some tenths of a second at most on the page's thread (`LONG`).
+What was shown a moment ago is kept for flipping back between choices (`app/keep.js`; user): the last 4 built models (numbers they have in common held once), shapes out of sight up to 160 MB, 40 materials, and the last 4 finished lights, each for one sun and set of lamps.
+A kept light shows at once; the solver's grids are far too big to keep, so they are laid out again in the background after 5 quiet seconds, or when another time of day, lamp or door needs them (`restore`, `pay` and `quiet` in `app/light.js`).
+A kept model must never be changed after it was built.
+Judge a change there by numbers: solve a house before and after an edit and compare the guess with the true light, on spots one can see; brightening more than nearly black spots made it worse.
 Then the graphics chip (`app/light-gpu.js`, WebGPU, one worker that stays open) or, in browsers without it (also when the page comes over plain http
 from another computer; Chrome on Windows picks the weaker chip of a laptop by itself; the `<viewer>` note says when the processor is at work, and why,
 or when a new time of day took over 2 s: `how` in `app/light.js`), a few workers on the processor (`app/light-worker.js`; force it with `?nochip`
 before the `#` in the address) trace each node's rays once and keep what they hit, so a new time of day only takes adding up (about 0.1 s; on the
 chip, what the evening's lamps light is worked out in the background once the rest is done, `ready` in `app/light-gpu.js`, or dusk had to wait for all
-of them), while an edit lays out and traces the whole house again (some 10 s for a full house on the chip, most of it laying out, some 15 to 20 s on
-the processor for a full house, longer when the Mac is busy; unchanged surfaces keep their light meanwhile).
+of them), while opening a house lays out and traces all of it (some 20 s for a full house on the chip, longer when the Mac is busy; on the processor every edit does so too).
+On the chip an edit (a choice, something moved, added or dropped) lays out only the parts that changed (`app/light-patch.js`).
+Its `Book` knows which grids, node numbers and places in the picture each part has; `plan` finds what changed, `turn` gives new grids spare room (`most` in `prepare`), and `alter` in `app/light-gpu.js` tells the solver, which traces again only the rays that pass where something came or went, and all those of new nodes.
+Unchanged nodes must keep their number, as their rays depend on it, and new grids the `scale` of the first layout.
+What a part's grids depend on stands in its `mark` in `relight` (`app/scene.js`): a new property that changes grids or rays has to go in there.
+Pieces that share grids (`join`, `level`) are laid out together when one of them changes, and so are those within 4 ft of a lamp that came, went or moved; grids that come out the same keep their nodes.
+Panes: where rays are aimed only decides how little grain there is, so each pass keeps the aim it was traced with, the light settles with that, and `refine` traces the nodes that look at other panes afterwards, in the background.
+In a grid that only got another hole (a wall or roof whose window moved) just that hole counts as changed (`uncovered`); the twisted roof sheets are cut anew each time and count whole.
+How long the last edit took to settle, step by step, stands in the `<viewer>` note.
+All is laid out anew when the spare room is used up, more than half of the house changed, or the outline of the rooms did (`redo` in `app/light.js`).
+A kept light (`app/keep.js`) shows while the solver rests where it was; it catches up later from there.
 A door that only opens or closes is quick on the chip (1 to 2 s): the grids stay, those on its pieces move along (`shiftLight` in `app/scene.js`, `shift` and `redo` in `app/light-gpu.js`), and only rays and lamplight that cross the boxes where it was or is are worked out again.
 That gives the same light as doing it all, not an approximation, so keep it exact: compare with a full calculation after a change there.
 Glass doors keep being aimed at where they stood when the grids were laid out; if one stood open then, moving it lays everything out anew.

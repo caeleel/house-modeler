@@ -1,6 +1,9 @@
 // The page's side of the soft light: lays out the grids, runs the workers, and hands back a picture of the light for the surfaces.
-import { BUDGET } from './light-core.js';
+import { BUDGET, lampList } from './light-core.js';
+import { Book } from './light-patch.js';
+import { Air, guess } from './light-air.js';
 const CHIP = 160000,
+  MOST = 174000, // with the room for later edits; 32 rays of 4 bytes and 16 passes for each must stay under 400 MB
   CHIP_PASSES = 16; // nodes and passes when the graphics chip does the work (light-gpu.js)
 const PASSES = 12,
   CHUNK = 3000,
@@ -58,6 +61,10 @@ export class Light {
           return end(m.ok);
         }
         if (m.t === 'fail') return this.fail(m.why);
+        if (m.t === 'again') {
+          if (m.bake === this.live && this.last) this.redo(this.last);
+          return;
+        }
         if (m.bake === this.live && this.chip) this.got(m);
       };
       w.postMessage({ t: 'open' });
@@ -65,7 +72,9 @@ export class Light {
     this.workers = [];
     this.sunId = 0;
     this.onces = new Map();
-    this.ready = Promise.resolve();
+    this.ready = this.full = Promise.resolve();
+    this.owed = null;
+    this.quiet = false; // see `restore`
   }
   fail(why) {
     if (!this.chip) return;
@@ -81,13 +90,26 @@ export class Light {
       this.onces.get(m.once)?.(m.img);
       return this.onces.delete(m.once);
     }
+    if (this.quiet) {
+      if (!m.final || m.passes !== this.passes) return;
+      this.quiet = false;
+    }
+    if (m.spent)
+      this.how.settled = { ...m.spent, lay: this.laid, all: performance.now() - this.began };
     this.now.img = m.img;
     this.now.passes = m.passes;
-    if (m.sun && m.sun === this.sunId && this.asked) {
+    this.now.done = !!m.final;
+    if (this.waiting && this.bare?.length) this.air.uncover(this.bare);
+    const asked = m.sun && m.sun === this.sunId && this.asked;
+    /* another time of day or a lamp: shown at once. Light that follows an edit fades in */ if (
+      m.sun &&
+      m.sun === this.sunId &&
+      this.asked
+    ) {
       this.how.sun = (performance.now() - this.asked) / 1000;
       this.asked = 0;
     }
-    this.onPicture(m.img);
+    this.onPicture(m.img, !asked);
     if (m.passes === this.passes && m.final) {
       this.whole = true;
       if (this.live === this.want) this.done();
@@ -97,6 +119,7 @@ export class Light {
     this.chip?.postMessage({ t: 'stop' });
     for (const w of this.workers) w.terminate();
     this.workers = [];
+    this.book = null;
     for (const [, f] of this.onces) f(null);
     this.onces.clear();
   }
@@ -105,13 +128,41 @@ export class Light {
     this.now = null;
     this.live = 0;
     this.want++;
-    this.next = null;
+    this.next = this.owed = null;
+    this.quiet = false;
   } // another house
   keep() {
+    if (this.quiet) return;
     this.want = this.live;
+    this.bare = null;
     this.next = null;
     if (this.whole) this.done();
   } // the edit was taken back before its light was there
+  // Light that was kept (keep.js) shows again, finished. To change it, for another time of day or a door, the grids must be laid out and traced again: that is owed (`later`), and done when it is needed or the user has stayed with this choice a while. Until all of it is there the kept light goes on (`quiet`)
+  restore(now, sky, later) {
+    const was = this.done;
+    if (this.chip && this.book) this.chip.postMessage({ t: 'rest' });
+    else this.stop();
+    /* the chip keeps what it has: the next edit starts from there */ this.solver =
+      this.next =
+      this.bare =
+        null;
+    this.live = ++this.want;
+    this.quiet = false;
+    this.whole = true;
+    this.asked = 0;
+    this.now = now;
+    this.sky = sky;
+    this.owed = later;
+    this.since = performance.now();
+    this.ready = this.full = Promise.resolve();
+    was?.();
+  }
+  pay() {
+    const f = this.owed;
+    this.owed = null;
+    f?.(this.sky);
+  }
   // only doors have moved since the grids were laid out: the chip moves their pieces and traces again just the rays that pass there. false = that cannot be done now, and all has to be laid out anew
   move(moves, on) {
     if (
@@ -129,6 +180,7 @@ export class Light {
     this.sky = { ...this.sky, on };
     this.ready = new Promise(r => (this.done = r));
     was?.();
+    if (this.book) this.book.moved(moves);
     this.chip.postMessage({ t: 'move', bake: id, moves, on, later: this.evening?.() });
     /* on: a lamp may go with its door, as in a fridge */ return true;
   }
@@ -136,11 +188,15 @@ export class Light {
     return this.want !== this.live;
   }
   // parts as light-core wants them, with typed arrays, which are given away. `show` gets where each corner sits in the picture, and a first guess made from the light before the edit
-  bake(parts, dir, lamps = [], on = [], show) {
+  bake(parts, dir, lamps = [], on = [], show, quiet = false) {
+    this.began = performance.now();
     const id = ++this.want,
       was = this.done;
-    this.ready = new Promise(r => (this.done = r));
+    this.full = new Promise(r => (this.done = r));
+    if (!quiet) this.ready = this.full;
     was?.();
+    this.quiet = quiet;
+    this.owed = null;
     this.sky = { dir, on };
     this.next = {
       id,
@@ -153,9 +209,17 @@ export class Light {
   lay() {
     // one at a time, and only the newest that waits
     if (this.laying || !this.next) return;
-    const { id, show, lamps, parts } = this.next;
+    const { id, show, lamps, parts, full } = (this.last = this.next);
     this.next = null;
     this.laying = true;
+    const plan = !full && this.chip && this.book ? this.book.plan(parts, lamps) : null,
+      sent = (plan ? plan.add.map(i => parts[i]) : parts).map(p => ({
+        ...p,
+        pos: new Float32Array(p.pos),
+        nor: new Float32Array(p.nor),
+        idx: new Uint32Array(p.idx),
+        weave: p.weave ? new Float32Array(p.weave) : null,
+      }));
     const w = (this.prep ||= new Worker(new URL('./light-prep.js', import.meta.url), {
       type: 'module',
     }));
@@ -164,7 +228,11 @@ export class Light {
       if (m.why) {
         console.error('light:', m.why);
         if (id === this.want) this.done();
-      } else if (id === this.want) show(this.start(id, m));
+      } else if (id === this.want) {
+        const turned = plan && this.book?.turn(plan, parts, m);
+        if (plan && !turned) return this.redo(this.last);
+        show(turned ? this.patch(id, turned, lamps) : this.start(id, m, parts, lamps));
+      }
       this.lay();
     };
     w.onmessage = ({ data }) => end(data);
@@ -173,22 +241,70 @@ export class Light {
       this.prep = null;
       end({ why: e.message || 'the layout worker stopped' });
     };
-    w.postMessage({ id, parts, budget: this.chip ? CHIP : BUDGET, lamps }, [
+    if (plan && !sent.length) return void Promise.resolve({}).then(end);
+    /* only colors, or something is gone */ const more = !this.chip
+      ? {}
+      : plan
+        ? { scale: this.book.scale }
+        : { most: MOST };
+    w.postMessage({ id, parts: sent, budget: this.chip ? CHIP : BUDGET, lamps, more }, [
       ...new Set(
-        parts.flatMap(p =>
+        sent.flatMap(p =>
           [p.pos, p.nor, p.idx, p.weave].filter(ArrayBuffer.isView).map(a => a.buffer),
         ),
       ),
     ]);
   }
-  start(id, { luv, sig, spots, data }) {
+  // all anew: there is no room left for a change, or the solver lost its thread
+  redo(last) {
+    this.laying = false;
+    this.book = null;
+    this.next = { ...last, id: ++this.want, full: true };
+    this.lay();
+  }
+  // only what changed was laid out: the solver goes on with the rest (light-patch.js)
+  patch(id, { book, msg }, lamps) {
+    this.laid = performance.now() - this.began;
+    for (const [, f] of this.onces) f(null);
+    this.onces.clear();
+    const { dir, on } = this.sky,
+      img = guess(this.now, book.now.sig, book.now.spots, book.now, this.zone);
+    this.asked = 0;
+    this.live = id;
+    this.whole = false;
+    this.bare = null;
+    this.book = book;
+    this.now = { ...book.now, img, passes: 0 };
+    this.solver = this.chip;
+    this.passes = CHIP_PASSES;
+    this.chip.postMessage(
+      {
+        t: 'patch',
+        bake: id,
+        dir,
+        on,
+        later: this.evening?.(),
+        patch: { ...msg, lamps: lampList(lamps) },
+      },
+      msg.data ? transfer(msg.data) : [],
+    );
+    return { ...book.shown(), width: this.now.width, height: this.now.height, img };
+  }
+  start(id, made, parts, lamps) {
+    this.how.settled = null;
+    const { luv, sig, spots, data } = made;
     this.stop();
+    if (this.chip && data.n) this.book = Book.of(parts, lamps, made);
     this.asked = 0;
     this.live = id;
     this.whole = false;
     const { dir, on } = this.sky,
-      img = this.seed(sig, spots, data);
+      img = guess(this.now, sig, spots, data, this.zone),
+      { P, N, px, has, box } = data;
+    this.bare = null;
     this.now = { sig, spots, width: data.width, img, passes: 0 };
+    for (const [k, v] of Object.entries({ P, N, px, has, box })) this.now[k] = v.slice();
+    /* the workers take the others away */
     if (!data.n) {
       this.whole = true;
       this.done();
@@ -264,90 +380,21 @@ export class Light {
     });
     return { luv, width: data.width, height: data.height, img };
   }
-  seed(sig, spots, data) {
-    // the first guess, from the light before: a surface that did not change keeps its light, one with a finer or coarser grid has it stretched over
-    const o = this.now,
-      img = new Uint16Array(data.width * Math.max(1, data.height) * 4);
-    for (let i = 0; i < img.length; i += 4) {
-      img[i] = img[i + 1] = img[i + 2] = 0x3555;
-      img[i + 3] = 0x3c00;
+  // the light around things, as it shows now (light-air.js)
+  get air() {
+    if (!this.now?.P) return null;
+    if (this.around?.now !== this.now || this.around.img !== this.now.img) {
+      const img = this.now.img;
+      if (this.around?.now === this.now) this.around.known.clear();
+      else this.around = new Air(this.now, this.zone);
+      this.around.img = img;
     }
-    if (!o) return img;
-    const half = h => {
-        const e = (h >> 10) & 31,
-          f = h & 1023;
-        return e ? 2 ** (e - 15) * (1 + f / 1024) : f / 2 ** 24;
-      },
-      same = new Map(),
-      kin = new Map(),
-      put = (map, k, v) => {
-        const l = map.get(k);
-        if (l) l.push(v);
-        else map.set(k, [v]);
-      },
-      add = (k, v) => put(kin, k, v),
-      nth = new Map(); // surfaces can share a name (a sill and the hidden edge under it): those are told apart by their order
-    o.sig.forEach((s, i) => {
-      const [k, b, N] = s.split('|'),
-        a = o.spots[i];
-      put(same, `${k}|${b}|${N}`, a);
-      add(k, a);
-      add(`${k}|${N}`, a);
-    });
-    // one that moved or changed shape gets one shade: the middle one of what its piece had, leaving out what lay in the dark, such as the inside of a door that was shut
-    const shades = new Map(),
-      shade = key => {
-        if (shades.has(key)) return shades.get(key);
-        let best = null;
-        const l = (kin.get(key) || []).map(a => {
-            const j = ((a[1] + (a[3] >> 1)) * o.width + a[0] + (a[2] >> 1)) * 4;
-            return {
-              j,
-              l: half(o.img[j]) * 0.21 + half(o.img[j + 1]) * 0.72 + half(o.img[j + 2]) * 0.07,
-              n: a[2] * a[3],
-            };
-          }),
-          top = Math.max(0, ...l.map(q => q.l)),
-          lit = l.filter(q => q.l > top * 0.12);
-        if (lit.length) {
-          const n = lit.reduce((s, q) => s + q.n, 0),
-            mid = lit.reduce((s, q) => s + Math.log(q.l) * q.n, 0) / n;
-          best = lit.reduce((p, q) =>
-            Math.abs(Math.log(p.l) - mid) <= Math.abs(Math.log(q.l) - mid) ? p : q,
-          ).j;
-        }
-        shades.set(key, best);
-        return best;
-      };
-    sig.forEach((s, i) => {
-      const [k, b, N] = s.split('|'),
-        [X, Y, W, H] = spots[i],
-        name = `${k}|${b}|${N}`,
-        twin = nth.get(name) || 0,
-        l = same.get(name),
-        a = l?.[Math.min(twin, l.length - 1)],
-        j = a ? 0 : (shade(`${k}|${N}`) ?? shade(k));
-      nth.set(name, twin + 1);
-      if (j === null) return;
-      for (let y = 0; y < H; y++) {
-        const to = ((Y + y) * data.width + X) * 4;
-        if (a && a[2] === W && a[3] === H) {
-          const from = ((a[1] + y) * o.width + a[0]) * 4;
-          img.set(o.img.subarray(from, from + W * 4), to);
-          continue;
-        }
-        for (let x = 0; x < W; x++) {
-          const q = a
-            ? ((a[1] + Math.round((y / Math.max(1, H - 1)) * (a[3] - 1))) * o.width +
-                a[0] +
-                Math.round((x / Math.max(1, W - 1)) * (a[2] - 1))) *
-              4
-            : j;
-          for (let c = 0; c < 4; c++) img[to + x * 4 + c] = o.img[q + c];
-        }
-      }
-    });
-    return img;
+    return this.around;
+  }
+  // things are gone from these boxes: what they covered is lit at once, and stays so until the new light is there. true if the picture changed
+  uncover(boxes) {
+    this.bare = boxes;
+    return !!(boxes.length && this.air?.uncover(boxes));
   }
   async settled(ms = 15000) {
     const end = performance.now() + ms;
@@ -361,13 +408,24 @@ export class Light {
     } while (r !== this.ready && performance.now() < end);
   } // an edit meanwhile starts a new wait
   sun(dir, on = []) {
+    if ((this.owed || this.quiet) && JSON.stringify(this.sky) !== JSON.stringify({ dir, on })) {
+      this.sky = { dir, on };
+      this.pay();
+      this.quiet = false;
+      this.ready = this.full;
+    }
+    if (this.now && this.solver) this.now.done = false;
     this.asked = this.solver && this.live && !this.waiting ? performance.now() : 0;
     this.sky = { dir, on };
     this.sunId++;
     this.solver?.postMessage({ t: 'sun', dir, on, later: this.evening?.(), id: this.sunId });
   }
-  once(dir, on = []) {
-    return !this.live
+  async once(dir, on = []) {
+    if (this.owed || (this.quiet && this.waiting)) {
+      this.pay();
+      await this.full;
+    }
+    return !this.live || !this.solver
       ? Promise.resolve(null)
       : new Promise(r => {
           const id = ++this.sunId + 1e6;

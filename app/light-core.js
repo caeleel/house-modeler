@@ -62,7 +62,8 @@ const skyBin = (x, y, z) => {
 // ---------- grids of nodes. parts: [{ key, pos, nor, idx, rgb, glow, glass, frost, step }] with doors already posed; step = feet between nodes, or what `stepAt` takes
 export const BUDGET = 90000;
 // Who gets how many nodes. Fixed: milky and frosted panes, which must never go short, and one for each cluster of tiny faces. The yard and the neighbors share up to a sixth of the rest, and rooms get everything left, so that what is added outside, or a thousand screws, cannot make a room coarse
-export function layout(parts, budget = BUDGET, lamps = []) {
+// scale: how much further apart than wished the nodes stand, [rooms, yard], from an earlier layout that this one has to match
+export function layout(parts, budget = BUDGET, lamps = [], scale = null) {
   const charts = clusters(parts, joined(parts)).map(c => {
     const p = parts[c.pi],
       W = c.b[2] - c.b[0],
@@ -84,6 +85,7 @@ export function layout(parts, budget = BUDGET, lamps = []) {
     return { o, size, kind: p.frost ? 0 : step <= 0.5 ? 1 : 2 };
   });
   const sum = k => charts.reduce((n, c) => (c.kind === k ? n + c.o.nx * c.o.ny : n), 0),
+    used = [1, 1],
     fit = (k, most) => {
       let scale = 1,
         n = sum(k);
@@ -92,12 +94,16 @@ export function layout(parts, budget = BUDGET, lamps = []) {
         n = 0;
         for (const c of charts) if (c.kind === k) n += c.size(scale);
       }
+      used[k - 1] = scale;
       return n;
     };
-  const left = budget - sum(0),
-    yard = fit(2, left / 6);
-  fit(1, left - yard);
-  return pack(charts.map(c => c.o));
+  if (scale) for (const c of charts) c.kind && c.size(scale[c.kind - 1]);
+  else {
+    const left = budget - sum(0),
+      yard = fit(2, left / 6);
+    fit(1, left - yard);
+  }
+  return { ...pack(charts.map(c => c.o)), scale: scale || used };
 }
 // how far nodes stand apart: close in and around the rooms, further out in the yard, far out at the neighbors. step: { house: [x0, x1, y0, y1], far }
 const stepAt = ({ house: [x0, x1, y0, y1], far }, [x, y]) =>
@@ -415,6 +421,7 @@ function joined(parts) {
     }
   return out;
 }
+export const NOWHERE = 0xffffffff; // the place in the picture of a node that is not in use
 export const LAMP = 13; // numbers per lamp: middle, half width, half height, light, and for a spotlight its direction and the cosines of its edge and of its full part
 // how far a flat surface is from the nearest lamp in front of it
 const toLamp = (c, lamps) =>
@@ -633,26 +640,42 @@ export function plain(p) {
     kept,
   };
 }
+// LAMP numbers for each
+export const lampList = lamps =>
+  Float32Array.from(
+    lamps.flatMap(l => [
+      ...l.at,
+      l.r,
+      l.h,
+      ...l.rgb,
+      ...(l.dir || [0, 0, 0]),
+      ...(l.cone || [0, 0]),
+    ]),
+  );
 // lamps: [{ at, r, h (half its height), rgb }], flattened balls that shine evenly; their parts say `lamp` and do not glow by themselves here
-export function prepare(parts, budget, lamps = []) {
+// most: leave room for what edits add later (light-patch.js), up to that many nodes; scale: see `layout`
+export function prepare(parts, budget, lamps = [], { most = 0, scale = null } = {}) {
   parts = parts.map(plain);
-  const L = layout(parts, budget, lamps),
-    n = L.count,
+  const L = layout(parts, budget, lamps, scale),
+    room = Math.max(0, Math.min(most - L.count, Math.max(2500, Math.ceil(L.count * 0.1)))),
+    n = L.count + room,
     P = new Float32Array(n * 3),
     N = new Float32Array(n * 3),
     U = new Float32Array(n * 3),
     V = new Float32Array(n * 3),
     has = new Uint8Array(n),
     chart = new Uint32Array(n),
-    px = new Uint32Array(n),
+    px = new Uint32Array(n).fill(NOWHERE),
     luv = parts.map(p => new Float32Array(p.idx.length * 2));
+  if (room) L.height += Math.max(24, Math.ceil((room * 1.6) / L.width));
   let at = 0;
   const box = [],
     rgb = new Float32Array(L.charts.length * 3),
     glow = new Float32Array(L.charts.length * 3),
     sig = [],
     triMap = parts.map(p => new Int32Array(p.idx.length / 3).fill(-1)),
-    triOf = parts.map(p => new Array(p.idx.length / 3));
+    triOf = parts.map(p => new Array(p.idx.length / 3)),
+    on = triMap.slice(); // the grid each triangle one sees takes its light from
   L.charts.forEach((c, ci) => {
     c.first = at;
     box.push(at, c.nx, c.ny);
@@ -732,6 +755,7 @@ export function prepare(parts, budget, lamps = []) {
   parts.forEach(({ real, to, by, at, kept, weave }, pi) => {
     if (!real) return;
     const { pos, idx } = real,
+      mine = (on[pi] = new Int32Array(to.length).fill(-1)),
       out = new Float32Array(idx.length * 2); // the real corners find their place on the plain one's grids
     for (let t = 0; t < to.length; t++) {
       let ci = triMap[pi][to[t]];
@@ -756,6 +780,7 @@ export function prepare(parts, budget, lamps = []) {
         out.fill(0.5 / L.width, t * 6, t * 6 + 6);
         continue;
       }
+      mine[t] = ci;
       const c = L.charts[ci];
       for (let k = 0; k < 3; k++) {
         const i = idx[t * 3 + k] * 3,
@@ -847,28 +872,22 @@ export function prepare(parts, budget, lamps = []) {
   from[parts.length * 2] = solid.length;
   from[parts.length * 2 + 1] = glass.length / 9; // from: where the triangles of each part start, solid and glass, for a door that moves later (Solver.shift)
   // glass panes as targets for rays: one rectangle per pane, although a pane has two faces
-  const panes = [];
-  for (const c of portals) {
+  const aims = portals.map(c => {
     const d = dot(c.tris[0].v[0], c.N),
       o = [0, 1, 2].map(k => c.u[k] * c.b[0] + c.w[k] * c.b[1] + c.N[k] * d),
       m = o.map((x, k) => x + (c.u[k] * c.W) / 2 + (c.w[k] * c.H) / 2);
-    if (
-      panes.some(
-        q => Math.hypot(...q.m.map((x, k) => x - m[k])) < 0.3 && Math.abs(dot(q.c.N, c.N)) > 0.95,
-      )
-    )
-      continue;
-    panes.push({ c, m, o });
-  }
-  const portal = new Float32Array(panes.length * 12);
-  panes.forEach(({ c, o }, i) =>
-    portal.set([...o, ...c.u.map(v => v * c.W), ...c.w.map(v => v * c.H), ...c.N], i * 12),
-  );
-  const urge = Float32Array.from(panes, ({ c, m }) =>
-    parts[c.pi]?.frost !== 0 && lamps.some(l => Math.hypot(...m.map((x, k) => x - l.at[k])) < 1)
-      ? 6
-      : 1,
-  ); // a milky pane right under a lamp is bright for its size: without this, larger windows, dark at night, take all the aim, and what finds it by chance leaves a bright spot
+    return {
+      part: parts.indexOf(c.p),
+      at: [...o, ...c.u.map(v => v * c.W), ...c.w.map(v => v * c.H), ...c.N],
+      urge:
+        parts[c.pi]?.frost !== 0 && lamps.some(l => Math.hypot(...m.map((x, k) => x - l.at[k])) < 1)
+          ? 6
+          : 1,
+    };
+  });
+  const panes = onePerPane(aims),
+    portal = Float32Array.from(panes.flatMap(a => a.at)),
+    urge = Float32Array.from(panes, a => a.urge); // a milky pane right under a lamp is bright for its size: without this, larger windows, dark at night, take all the aim, and what finds it by chance leaves a bright spot
   const S = {
     n: solid.length,
     v: new Float32Array(solid.length * 9),
@@ -926,6 +945,10 @@ export function prepare(parts, budget, lamps = []) {
   });
   return {
     luv,
+    on,
+    scale: L.scale,
+    count: L.count,
+    rows: room ? L.height - Math.max(24, Math.ceil((room * 1.6) / L.width)) : L.height,
     sig,
     spots: L.charts.map(c => [c.x, c.y, c.nx, c.ny]),
     data: {
@@ -951,21 +974,45 @@ export function prepare(parts, budget, lamps = []) {
       area,
       solid: S,
       glass: Float32Array.from(glass),
+      aims,
       portal,
       urge,
-      lamps: Float32Array.from(
-        lamps.flatMap(l => [
-          ...l.at,
-          l.r,
-          l.h,
-          ...l.rgb,
-          ...(l.dir || [0, 0, 0]),
-          ...(l.cone || [0, 0]),
-        ]),
-      ),
+      lamps: lampList(lamps),
     },
   };
 }
+const middle = ({ at }) => [0, 1, 2].map(k => at[k] + (at[k + 3] + at[k + 6]) / 2);
+export function onePerPane(aims) {
+  const out = [];
+  for (const a of aims) {
+    const m = middle(a);
+    if (
+      !out.some(
+        q =>
+          Math.hypot(...middle(q).map((x, k) => x - m[k])) < 0.3 &&
+          Math.abs(dot(q.at.slice(9), a.at.slice(9))) > 0.95,
+      )
+    )
+      out.push(a);
+  }
+  return out;
+}
+// how much a node aims at a pane; those with less than `AIM` get no rays of their own. As in `run` and in light-gpu.js
+export const AIM = 0.0015;
+export const pull = (P, N, i, portal, q, urge) => {
+  const d3 = o =>
+      portal[q + o] * N[i] + portal[q + o + 1] * N[i + 1] + portal[q + o + 2] * N[i + 2],
+    c = [0, 1, 2].map(k => portal[q + k] + (portal[q + 3 + k] + portal[q + 6 + k]) / 2 - P[i + k]),
+    c1 = dot(c, [N[i], N[i + 1], N[i + 2]]) + (Math.abs(d3(3)) + Math.abs(d3(6))) / 2;
+  if (c1 <= 0.01) return 0;
+  const d2 = dot(c, c),
+    A =
+      Math.hypot(portal[q + 3], portal[q + 4], portal[q + 5]) *
+      Math.hypot(portal[q + 6], portal[q + 7], portal[q + 8]),
+    d = Math.sqrt(d2) + 1e-6,
+    c2 = Math.abs(dot(c, portal.subarray(q + 9, q + 12))) / d;
+  return (urge * A * Math.min(1, c1 / d) * (c2 + 0.05)) / (d2 + A * 0.3) / PI;
+};
 function nearest(q, T) {
   // closest point of a triangle in the plane, as weights
   const [a, b, c] = T,
@@ -1110,6 +1157,7 @@ export class Rays {
       A[id * 2 + 1] = 0;
       stack.push([l, a, m], [l + 1, m, b]);
     }
+    this.used = used;
     const E = (this.E = new Float32Array(n * 9));
     for (let i = 0; i < n; i++) {
       const t = ord[i] * 9;
@@ -1121,6 +1169,45 @@ export class Rays {
     }
     this.stack = new Uint32Array(64);
   }
+  // triangles that have come, the last ones in v from number `from` on: a small tree of their own beside the old one, under a new top
+  graft(v, from) {
+    const more = v.length / 9 - from;
+    if (!more) return;
+    const T = new Rays(v.subarray(from * 9)),
+      s = this.used,
+      used = s + 1 + T.used,
+      grow = (a, size) => {
+        if (a.length >= size) return a;
+        const o = new a.constructor(Math.ceil(size * 1.1));
+        o.set(a);
+        return o;
+      };
+    this.A = grow(this.A, used * 2);
+    this.B = grow(this.B, used * 6);
+    this.E = grow(this.E, (from + more) * 9);
+    this.ord = grow(this.ord, from + more);
+    const { A, B } = this;
+    A.copyWithin(s * 2, 0, 2);
+    B.copyWithin(s * 6, 0, 6);
+    for (let i = 0; i < T.used; i++) {
+      const leaf = T.A[i * 2 + 1];
+      A[(s + 1 + i) * 2] = T.A[i * 2] + (leaf ? from : s + 1);
+      A[(s + 1 + i) * 2 + 1] = leaf;
+      B.set(T.B.subarray(i * 6, i * 6 + 6), (s + 1 + i) * 6);
+    }
+    A[0] = s;
+    A[1] = 0;
+    for (let k = 0; k < 3; k++) {
+      B[k] = Math.min(B[s * 6 + k], B[s * 6 + 6 + k]);
+      B[3 + k] = Math.max(B[s * 6 + 3 + k], B[s * 6 + 9 + k]);
+    }
+    this.E.set(T.E, from * 9);
+    for (let i = 0; i < more; i++) this.ord[from + i] = T.ord[i] + from;
+    this.n = from + more;
+    this.used = used;
+    this.seat = null;
+    (this.tops ||= []).push(s);
+  }
   // some triangles have moved (`moved`: their numbers, `v`: the corners of all): the boxes are stretched to fit, which is far quicker than a new tree. Returns where those triangles stand in the tree
   refit(v, moved) {
     if (!this.n || !moved.length) return [];
@@ -1128,9 +1215,7 @@ export class Rays {
     if (!this.seat) {
       this.seat = new Uint32Array(n);
       for (let i = 0; i < n; i++) this.seat[ord[i]] = i;
-      this.size = 1;
-      for (let i = 0; i < this.size; i++)
-        if (!A[i * 2 + 1]) this.size = Math.max(this.size, A[i * 2] + 2);
+      this.size = this.used;
     }
     const at = moved.map(t => this.seat[t]).sort((a, b) => a - b),
       now = new Uint8Array(n);
@@ -1143,7 +1228,14 @@ export class Rays {
         E[i * 9 + 6 + k] = v[t + 6 + k] - v[t + k];
       }
     }
-    for (let id = this.size - 1; id >= 0; id--) {
+    const order = function* () {
+      for (let id = size - 1; id >= 0; id--) yield id;
+      if (!tops) return;
+      yield* tops;
+      yield 0;
+    }; // the old tops stand behind what they hold (`graft`): those once more at the end
+    const { size, tops } = this;
+    for (const id of order()) {
       const a = A[id * 2],
         c = A[id * 2 + 1],
         b = id * 6;
@@ -2054,8 +2146,8 @@ export class Solver {
     yield* this.lamplight();
     const { Q } = this,
       out = () => {
-        for (let c = 0, i = 0; c < D.box.length / 3; c++)
-          for (let e = i + D.box[c * 3 + 1] * D.box[c * 3 + 2]; i < e; i++)
+        for (let c = 0; c < D.box.length / 3; c++)
+          for (let i = D.box[c * 3], e = i + D.box[c * 3 + 1] * D.box[c * 3 + 2]; i < e; i++)
             for (let k = 0; k < 3; k++)
               B[i * 3 + k] =
                 D.rgb[c * 3 + k] * (E[i * 3 + k] + S[i * 3 + k] + Q[i * 3 + k]) +
@@ -2298,6 +2390,7 @@ export class Solver {
         return (u[0] >>> 13) - 0x1c000;
       };
     for (let i = 0; i < D.n; i++) {
+      if (D.px[i] === NOWHERE) continue;
       const o = D.px[i] * 4;
       for (let k = 0; k < 3; k++) img[o + k] = half(E[i * 3 + k]);
       img[o + 3] = 0x3c00;

@@ -1,3 +1,4 @@
+import { Models } from './keep.js';
 import { Mover } from './move.js';
 import { Scene, EYE } from './scene.js';
 import { KELVIN } from '../kit/lamps.js';
@@ -217,6 +218,7 @@ const kindOf = () =>
 // ---------- building the model from the house's code; every version gets fresh module URLs
 // While the user is moving something, the house is not built again: its pieces already stand where they were put, and the file has the new place. Only when they select something else, leave the view or need a true picture (`letGo`) is it built, once for all those moves (user). held = the thing's id
 // Something taken away disappears at once, and the house is built without it when the user pauses (`later`)
+const models = new Models(); // the last few, for flipping back
 let held = null,
   ran = 0,
   later = 0,
@@ -309,12 +311,19 @@ function rebuild() {
         lib = { build: kit.build, ASSETS };
         const made = B ? B.code : await import(`/v/${from}/houses/${folder(h)}/house.js`);
         lap();
-        m = lib.build(made.default, {
-          choices,
-          decisions: info.decisions || {},
-          placed: info.placed || [],
-          colors: info.colors || {},
-        });
+        const given = {
+            choices,
+            decisions: info.decisions || {},
+            placed: info.placed || [],
+            colors: info.colors || {},
+          },
+          run = `${folder(h)} ${from}`,
+          like = JSON.stringify({ ...given, choices: Object.entries(choices).sort() });
+        m = models.get(run, like);
+        if (!m) {
+          m = lib.build(made.default, given);
+          models.put(run, like, m);
+        }
         lap();
       } catch (e) {
         err =

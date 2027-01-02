@@ -11,7 +11,13 @@ import {
   PROBE,
   TOUCH,
   daylight,
+  NOWHERE,
+  Rays,
+  AIM,
+  onePerPane,
+  pull,
 } from './light-core.js';
+import { gather, sameNode, uncovered } from './light-patch.js';
 const v2 = a => `vec2f(${a.map(v => v.toFixed(6)).join()})`,
   v3 = a => `vec3f(${a.map(v => v.toFixed(6)).join()})`;
 const CODE = `
@@ -174,6 +180,7 @@ export class Chip {
   }
 }
 const G = globalThis;
+const NOWHERE_NEAR = [1e7, 1e7, 1e7, 1e7, 1e7, 1e7];
 export class ChipSolver extends Solver {
   constructor(D, chip, passes) {
     super(D);
@@ -191,12 +198,7 @@ export class ChipSolver extends Solver {
       };
     const { boxes, tris, glass } = this.scene(),
       np = D.portal.length / 12,
-      pf = new Float32Array(Math.max(1, np) * 16);
-    for (let p = 0; p < np; p++)
-      for (let k = 0; k < 4; k++) {
-        pf.set(D.portal.subarray(p * 12 + k * 3, p * 12 + k * 3 + 3), p * 16 + k * 4);
-        if (!k) pf[p * 16 + 3] = D.urge[p];
-      }
+      pf = this.panes();
     this.fix = { n, np, glass, hasGlass: this.glass.n ? 1 : 0 };
     this.nodeData = new ArrayBuffer(n * 64);
     this.buf = {
@@ -214,19 +216,148 @@ export class ChipSolver extends Solver {
     this.back = mk(n * 12, U.COPY_DST | U.MAP_READ);
     this.sendNodes(false);
     this.home = D.P.slice();
+    this.aim = { portal: D.portal, urge: D.urge };
+    this.aimed = []; // which aim each pass has
+    this.paneRoom = Math.max(256, pf.byteLength);
     this.rest = new Map();
     this.dirt = [];
     this.todo = [];
     this.force = new Uint8Array(n);
+    this.spans = new Map(); // where the triangles of each part stand, solid and glass; parts keep their number when others come and go
+    for (let p = 0; p < D.from.length / 2 - 1; p++)
+      this.spans.set(
+        p,
+        [0, 1].map(g => [D.from[p * 2 + g], D.from[p * 2 + 2 + g]]),
+      );
+    this.bind();
+  }
+  bind() {
+    const d = this.chip.d;
     this.sets = Object.fromEntries(
       Object.entries(USES).map(([k, l]) => [
         k,
         d.createBindGroup({
-          layout: chip.pipes[k].getBindGroupLayout(0),
+          layout: this.chip.pipes[k].getBindGroupLayout(0),
           entries: l.map(b => ({ binding: b, resource: { buffer: this.buf[b] } })),
         }),
       ]),
     );
+  }
+  panes() {
+    const { portal, urge } = this.D,
+      np = portal.length / 12,
+      pf = new Float32Array(Math.max(1, np) * 16);
+    for (let p = 0; p < np; p++)
+      for (let k = 0; k < 4; k++) {
+        pf.set(portal.subarray(p * 12 + k * 3, p * 12 + k * 3 + 3), p * 16 + k * 4);
+        if (!k) pf[p * 16 + 3] = urge[p];
+      }
+    return pf;
+  }
+  // Panes have come or gone. Where the rays are aimed only decides how little grain there is, not how bright it gets. So each pass keeps the aim it was traced with (`aimed`), and the light settles with that; when nothing else is left to do, `refine` traces the nodes that look at other panes now. A pane that is nearly as it was keeps its old aim, and all keep their number: a node's rays depend on the order
+  retarget() {
+    const { D, aim } = this,
+      want = onePerPane(D.aims),
+      n = aim.portal.length / 12,
+      free = new Set(Array.from({ length: n }, (_, p) => p)),
+      same = (p, { at, urge }) => {
+        const o = aim.portal.subarray(p * 12, p * 12 + 12),
+          dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+          u = at.slice(3, 6),
+          v = at.slice(6, 9),
+          N = at.slice(9);
+        if (aim.urge[p] !== urge || Math.abs(dot(o.slice(9), N)) < 0.995) return false;
+        const r = [0, 1, 2, 3].map(k =>
+          [0, 1, 2].map(c => o[c] + (k & 1 ? o[3 + c] : 0) + (k & 2 ? o[6 + c] : 0) - at[c]),
+        );
+        if (r.some(q => Math.abs(dot(q, N)) > 0.2)) return false;
+        const span = w => {
+            const t = r.map(q => dot(q, w) / dot(w, w));
+            return [Math.min(...t), Math.max(...t)];
+          },
+          [a, b] = [span(u), span(v)],
+          over = ([x, y]) => Math.max(0, Math.min(1, y) - Math.max(0, x)),
+          both = over(a) * over(b);
+        return both / (1 + (a[1] - a[0]) * (b[1] - b[0]) - both) > 0.7;
+      },
+      news = [];
+    for (const a of want) {
+      const p = [...free].find(p => aim.urge[p] && same(p, a));
+      if (p === undefined) news.push(a);
+      else free.delete(p);
+    }
+    if (!news.length && ![...free].some(p => aim.urge[p])) return;
+    const empty = [...free],
+      more = Math.max(0, news.length - empty.length),
+      portal = new Float32Array((n + more) * 12),
+      urge = new Float32Array(n + more);
+    portal.set(aim.portal);
+    urge.set(aim.urge);
+    for (const p of free) urge[p] = 0;
+    news.forEach((a, i) => {
+      const p = empty[i] ?? n + i - empty.length;
+      portal.set(a.at, p * 12);
+      urge[p] = a.urge;
+    });
+    const to = { portal, urge };
+    this.aim = this.aimed.find(a => a && !this.apart(a, to).length) || to; /* flipped back */
+  }
+  // where two aims differ: [pane, urge]
+  apart(a, b) {
+    const out = [],
+      pane = (s, p) => s.portal.slice(p * 12, p * 12 + 12);
+    for (let p = 0; p < Math.max(a.urge.length, b.urge.length); p++) {
+      const [u, v] = [a.urge[p] || 0, b.urge[p] || 0],
+        [q, r] = [pane(a, p), pane(b, p)];
+      if (u === v && (!u || q.every((x, k) => Math.abs(x - r[k]) < 1e-4))) continue;
+      if (u) out.push([q, u]);
+      if (v) out.push([r, v]);
+    }
+    return out;
+  }
+  // the panes that the rays of this pass go to
+  use(a) {
+    const { D } = this;
+    if (D.portal === a.portal) return;
+    D.portal = a.portal;
+    D.urge = a.urge;
+    const size = Math.max(256, a.urge.length * 64);
+    if (size > this.paneRoom) {
+      this.buf[4].destroy();
+      this.paneRoom = size * 2;
+      this.buf[4] = this.chip.d.createBuffer({
+        size: this.paneRoom,
+        usage: G.GPUBufferUsage.STORAGE | G.GPUBufferUsage.COPY_DST,
+      });
+      this.bind();
+    }
+    this.put(4, this.panes());
+    this.fix.np = a.urge.length;
+  }
+  // the next pass with an old aim; false when there is none. Not the first pass, which also judges where nodes stand
+  async refine() {
+    const { D } = this,
+      pass = this.aimed.findIndex((a, p) => p && a !== this.aim);
+    if (pass < 0) return false;
+    const look = this.apart(this.aimed[pass], this.aim),
+      f = new Uint32Array(this.nodeData),
+      on = [];
+    for (let i = 0; i < D.n; i++)
+      if (
+        f[i * 16 + 7] &&
+        !(f[i * 16 + 7] & 4) &&
+        look.some(([q, u]) => pull(D.P, D.N, i * 3, q, 0, u) > AIM * 0.98)
+      )
+        on.push(i);
+    for (const i of on) f[i * 16 + 7] |= 4;
+    this.put(3, this.nodeData);
+    this.use(this.aim);
+    this.put(8, Float32Array.from(NOWHERE_NEAR));
+    await this.go('rayWork', { pass, far: 1 });
+    this.aimed[pass] = this.aim;
+    for (const i of on) f[i * 16 + 7] &= ~4;
+    this.put(3, this.nodeData);
+    return true;
   }
   free() {
     this.gone = true;
@@ -237,11 +368,7 @@ export class ChipSolver extends Solver {
     const { D } = this,
       S = D.solid,
       R = [this.solid, this.glass],
-      size = R.map(r => {
-        let m = r.n ? 1 : 0;
-        for (let i = 0; i < m; i++) if (!r.A[i * 2 + 1]) m = Math.max(m, r.A[i * 2] + 2);
-        return m;
-      }),
+      size = R.map(r => (r.n ? r.used : 0)),
       boxes = new ArrayBuffer(Math.max(1, size[0] + size[1]) * 32),
       tris = new ArrayBuffer(Math.max(1, R[0].n + R[1].n) * 64),
       bf = new Float32Array(boxes),
@@ -301,7 +428,7 @@ export class ChipSolver extends Solver {
       },
       sets = [S.v, D.glass];
     for (const { part, door, ang, piv, by } of moves) {
-      const span = [0, 1].map(g => [D.from[part * 2 + g] * 9, D.from[part * 2 + 2 + g] * 9]);
+      const span = this.spans.get(part).map(s => s.map(t => t * 9));
       let r = this.rest.get(part);
       if (!r) {
         const nodes = [];
@@ -365,14 +492,14 @@ export class ChipSolver extends Solver {
       }
     }
     this.reload(this.solid.refit(S.v, stir[0]), this.glass.refit(D.glass, stir[1]));
+    this.again([...bounds.values()]);
+  }
+  // all rays through these boxes have to be traced again
+  again(boxes) {
+    const { D } = this;
     if (!this.passes.length) return;
-    this.dirt.push(...bounds.values());
-    if (this.dirt.length > 12)
-      this.dirt = [
-        this.dirt.reduce((a, b) =>
-          a.map((v, k) => (k < 3 ? Math.min(v, b[k]) : Math.max(v, b[k]))),
-        ),
-      ];
+    this.dirt.push(...boxes);
+    if (this.dirt.length > 12) this.dirt = gather(this.dirt);
     this.todo = this.passes.map((_, p) => p);
     for (let i = 0; i < D.n; i++)
       if (
@@ -387,6 +514,249 @@ export class ChipSolver extends Solver {
         this.force[i] = 1;
         D.P.set(this.home.subarray(i * 3, i * 3 + 3), i * 3);
       } // one that had made way for the door goes back, to look again
+  }
+  // Parts have come, gone or changed, and the page has laid out the new ones (`turn` in light-patch.js). Everything else stays: nodes, rays, trees of boxes
+  alter({ drop, colors, free, uid, slot, kept, first, xy, data, lamps, lampWas }) {
+    const { D } = this,
+      S = D.solid,
+      n3 = D.n * 3,
+      paint = (c, rgb, glow) => {
+        D.rgb.set(rgb, c * 3);
+        D.glow.set(glow || [0, 0, 0], c * 3);
+      };
+    this.glowed = null;
+    this.evening = null;
+    D.lamps = lamps;
+    for (const k of ['lit', 'old']) if (this[k]) this[k] = lampWas.map(l => this[k][l]);
+    /* what each lamp reaches; those that moved have none yet */
+    for (const c of colors)
+      for (let i = 0; i < D.part.length; i++) if (D.part[i] === c.uid) paint(i, c.rgb, c.glow);
+    if (!drop.length && !uid) return;
+    for (const i of free) {
+      const a = D.box[i * 3],
+        e = a + D.box[i * 3 + 1] * D.box[i * 3 + 2];
+      for (const k of ['has', 'pass', 'area', 'spot']) D[k].fill(0, a, e);
+      D.px.fill(NOWHERE, a, e);
+      D.twin.fill(-1, a, e);
+      for (const k of ['E', 'S', 'Q']) this[k].fill(0, a * 3, e * 3);
+      this.force.fill(0, a, e);
+      this.bad.fill(255, a, e);
+      D.box.fill(0, i * 3, i * 3 + 3);
+      D.part[i] = NOWHERE;
+    }
+    const off = new Set([...free, ...(slot || [])]);
+    D.milky = D.milky.filter(c => !off.has(c));
+    const left = new Set(drop);
+    D.aims = D.aims.filter(a => !left.has(a.part));
+    // the triangles of what goes: those that come again in the same place are no change
+    const name = (v, t, c, f) => {
+        let s = `${c} ${f}`;
+        for (let k = t * 9; k < t * 9 + 9; k++) s += ` ${Math.round(v[k] * 1e4)}`;
+        return s;
+      },
+      seen = [new Map(), new Map()],
+      dirt = [],
+      box = (v, t) => {
+        const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+        for (let k = 0; k < 9; k++) {
+          const x = v[t * 9 + k],
+            e = k % 3;
+          if (x - 0.02 < b[e]) b[e] = x - 0.02;
+          if (x + 0.02 > b[e + 3]) b[e + 3] = x + 0.02;
+        }
+        return b;
+      },
+      stir = [[], []],
+      come = new Map(); // in grids that stayed: of those only what is not covered as before counts
+    for (const u of drop) {
+      this.spans.get(u).forEach(([a, b], g) => {
+        const v = g ? D.glass : S.v;
+        for (let t = a; t < b; t++) {
+          const k = g ? name(v, t, 0, 0) : name(v, t, S.chart[t], S.front[t]),
+            o = seen[g].get(k),
+            T = {
+              box: box(v, t),
+              v: v.slice(t * 9, t * 9 + 9),
+              k: g ? '' : k.split(' ', 2).join(' '),
+            };
+          if (o) o.push(T);
+          else seen[g].set(k, [T]);
+        }
+        for (let t = a; t < b; t++) {
+          for (let k = 3; k < 9; k++) v[t * 9 + k] = v[t * 9 + (k % 3)];
+          stir[g].push(t);
+        }
+      });
+      this.spans.delete(u);
+      this.rest.delete(u);
+    }
+    this.solid.refit(S.v, stir[0]);
+    this.glass.refit(D.glass, stir[1]);
+    if (uid) {
+      const s = data.solid,
+        long = (a, size) => {
+          if (a.length >= size) return a;
+          const o = new a.constructor(size);
+          o.set(a);
+          return o;
+        },
+        most = Math.max(...slot) + 1;
+      if (most > D.part.length) {
+        const was = D.part.length,
+          room = Math.ceil(most * 1.1);
+        D.part = long(D.part, room).fill(NOWHERE, was);
+        for (const k of ['box', 'rgb', 'glow']) D[k] = long(D[k], room * 3);
+      }
+      const at = new Int32Array(data.n).fill(-1);
+      slot.forEach((i, c) => {
+        const [f, nx, ny] = data.box.subarray(c * 3, c * 3 + 3),
+          a = first[c],
+          m = nx * ny;
+        for (let k = 0; k < m; k++) at[f + k] = a + k;
+        D.part[i] = uid[data.part[c]];
+        paint(i, data.rgb.subarray(c * 3, c * 3 + 3), data.glow.subarray(c * 3, c * 3 + 3));
+        D.area.set(data.area.subarray(f, f + m), a);
+        if (kept[c]) {
+          for (let k = 0; k < m; k++) {
+            if (sameNode(data.P, data.N, data.has, f + k, this.home, D.N, D.has, a + k)) continue;
+            const q = a + k;
+            for (const g of ['P', 'N', 'U', 'V'])
+              D[g].set(data[g].subarray((f + k) * 3, (f + k) * 3 + 3), q * 3);
+            this.home.set(data.P.subarray((f + k) * 3, (f + k) * 3 + 3), q * 3);
+            D.has[q] = data.has[f + k];
+            D.spot[q] = 0;
+            this.bad[q] = D.has[q] ? 0 : 255;
+            this.force[q] = D.has[q];
+          }
+          return;
+        } /* a hole moved in it, at most */
+        D.box.set([a, nx, ny], i * 3);
+        D.has.set(data.has.subarray(f, f + m), a);
+        D.chart.fill(i, a, a + m);
+        for (const k of ['P', 'N', 'U', 'V']) D[k].set(data[k].subarray(f * 3, (f + m) * 3), a * 3);
+        this.home.set(data.P.subarray(f * 3, (f + m) * 3), a * 3);
+        for (let k = 0; k < m; k++) {
+          D.px[a + k] = (xy[c * 2 + 1] + ((k / nx) | 0)) * D.width + xy[c * 2] + (k % nx);
+          this.bad[a + k] = 0;
+          this.force[a + k] = 1;
+        }
+      });
+      for (let i = 0; i < data.n; i++)
+        if (at[i] >= 0 && data.twin[i] >= 0) {
+          D.twin[at[i]] = at[data.twin[i]];
+          D.pass[at[i]] = data.pass[i];
+        }
+      D.milky = Uint32Array.from(new Set([...D.milky, ...Array.from(data.milky, c => slot[c])]));
+      const n0 = S.v.length / 9,
+        g0 = D.glass.length / 9,
+        chart = s.chart.map(c => slot[c]),
+        plus = (a, b) => {
+          const o = new a.constructor(a.length + b.length);
+          o.set(a);
+          o.set(b, a.length);
+          return o;
+        };
+      const still = new Set(slot.filter((_, c) => kept[c]));
+      for (const [g, v] of [s.v, data.glass].entries())
+        for (let t = 0; t < v.length / 9; t++) {
+          const l = seen[g].get(g ? name(v, t, 0, 0) : name(v, t, chart[t], s.front[t]));
+          if (l?.length) l.pop();
+          else if (!g && still.has(chart[t])) {
+            const k = `${chart[t]} ${s.front[t]}`;
+            if (!come.has(k)) come.set(k, []);
+            come.get(k).push(v.slice(t * 9, t * 9 + 9));
+          } else dirt.push(box(v, t));
+        }
+      S.v = plus(S.v, s.v);
+      S.front = plus(S.front, s.front);
+      S.two = plus(S.two, s.two);
+      S.uv = plus(S.uv, s.uv);
+      S.chart = plus(S.chart, chart);
+      S.n = S.v.length / 9;
+      D.glass = plus(D.glass, data.glass);
+      uid.forEach((u, e) =>
+        this.spans.set(
+          u,
+          [n0, g0].map((t, g) => [t + data.from[e * 2 + g], t + data.from[e * 2 + 2 + g]]),
+        ),
+      );
+      D.aims.push(...data.aims.map(a => ({ ...a, part: uid[a.part] })));
+      this.solid = this.more(this.solid, S.v, n0);
+      this.glass = this.more(this.glass, D.glass, g0);
+    }
+    const went = new Map();
+    for (const m of seen)
+      for (const T of [...m.values()].flat())
+        if (!come.has(T.k)) dirt.push(T.box);
+        else if (went.has(T.k)) went.get(T.k).push(T.v);
+        else went.set(T.k, [T.v]);
+    for (const [k, l] of come) {
+      const o = went.get(k) || [];
+      dirt.push(...uncovered(l, o), ...uncovered(o, l));
+    }
+    if (!dirt.length) dirt.push(NOWHERE_NEAR);
+    /* something that stops no ray, such as a `thin` rim: only its own nodes are new. Without any box all rays would be traced */ this.tidy();
+    for (const k of [1, 2]) this.buf[k].destroy();
+    const { boxes, tris, glass } = this.scene(),
+      U = G.GPUBufferUsage,
+      q = this.chip.d;
+    [boxes, tris].forEach((a, k) => {
+      this.buf[k + 1] = q.createBuffer({
+        size: Math.max(256, a.byteLength),
+        usage: U.STORAGE | U.COPY_DST,
+      });
+      q.queue.writeBuffer(this.buf[k + 1], 0, a);
+    });
+    this.fix.glass = glass;
+    this.fix.hasGlass = this.glass.n ? 1 : 0;
+    this.retarget();
+    this.bind();
+    new Uint8Array(this.nodeData).fill(0);
+    for (let i = 0; i < n3; i++) if (!Number.isFinite(this.E[i])) this.E[i] = 0;
+    this.again(gather(dirt));
+  }
+  more(tree, v, from) {
+    if (!tree.n) return new Rays(v);
+    tree.graft(v, from);
+    return tree;
+  }
+  // what is gone stays in the lists as triangles without size: once there are many, or the tree has many tops, both are made anew
+  tidy() {
+    const { D } = this,
+      S = D.solid;
+    [this.solid, this.glass].forEach((r, g) => {
+      const live = [...this.spans.values()].reduce((s, p) => s + p[g][1] - p[g][0], 0);
+      if (r.n < live * 1.25 + 500 && (r.tops?.length || 0) < 12) return;
+      const take = (a, w) => {
+        const o = new a.constructor(live * w);
+        let i = 0;
+        for (const p of this.spans.values()) {
+          o.set(a.subarray(p[g][0] * w, p[g][1] * w), i);
+          i += (p[g][1] - p[g][0]) * w;
+        }
+        return o;
+      };
+      if (g) D.glass = take(D.glass, 9);
+      else {
+        for (const [k, w] of [
+          ['v', 9],
+          ['front', 1],
+          ['two', 1],
+          ['chart', 1],
+          ['uv', 6],
+        ])
+          S[k] = take(S[k], w);
+        S.n = live;
+      }
+      let i = 0;
+      for (const p of this.spans.values()) {
+        const m = p[g][1] - p[g][0];
+        p[g] = [i, i + m];
+        i += m;
+      }
+      if (g) this.glass = new Rays(D.glass);
+      else this.solid = new Rays(S.v);
+    });
   }
   reload(...stir) {
     // the moved triangles, and all boxes
@@ -411,16 +781,17 @@ export class ChipSolver extends Solver {
     R.forEach((r, g) => {
       if (!stir[g].length) return;
       const b0 = g ? n0 : 0;
-      for (let i = 0; i < r.size; i++)
+      for (let i = 0; i < r.used; i++)
         for (let k = 0; k < 3; k++) {
           f[(b0 + i) * 8 + k] = r.B[i * 6 + k];
           f[(b0 + i) * 8 + 4 + k] = r.B[i * 6 + 3 + k];
         }
-      q.writeBuffer(this.buf[1], b0 * 32, this.boxData, b0 * 32, r.size * 32);
+      q.writeBuffer(this.buf[1], b0 * 32, this.boxData, b0 * 32, r.used * 32);
     });
   }
   async redo(pass) {
     const boxes = Float32Array.from(this.dirt.flat());
+    this.use(this.aimed[pass]);
     if (!pass) {
       const had = this.bad.slice(),
         spot = this.D.spot.slice();
@@ -467,6 +838,17 @@ export class ChipSolver extends Solver {
     this.chip.d.queue.writeBuffer(this.buf[3], 0, this.nodeData);
   }
   // a step for all nodes, in portions of some 10 thousandths of a second, so that the page, which draws with the same chip, stays smooth. Never under 8192 nodes: the time measured holds the wait for the page's own picture, and at night, with its spotlights, that made the portions ever smaller and the light take half a minute
+  // Each portion waits for its turn between the page's pictures, some 40 ms, so few portions matter more than little work: when rays are traced, nodes count by what they cost (`work`). After an edit most have only a few rays to redo
+  work({ pass, far }) {
+    const u = new Uint32Array(this.nodeData),
+      W = new Float32Array(this.D.n),
+      few = pass && far ? 0.2 : 1; // the first pass looks at whole nodes again
+    for (let i = 0; i < W.length; i++) {
+      const ok = u[i * 16 + 7];
+      W[i] = !ok ? 0.01 : ok & 4 ? 1 : few;
+    }
+    return W;
+  }
   async go(kind, o = {}) {
     const d = this.chip.d,
       n = this.D.n,
@@ -489,13 +871,16 @@ export class ChipSolver extends Solver {
       o.close || 0,
     ]);
     [o.a, o.b, o.c, o.d].forEach((v, k) => v && f.set(v, 12 + k * 4));
+    const W = kind === 'rayWork' ? this.work(o) : null;
     for (let from = 0; from < n;) {
       if (this.gone) throw new Error('stopped');
-      const many = Math.min(
-        n - from,
-        65535 * 64,
-        Math.max(8192, Math.min(n, (this.rate[kind] || 200) * 10) & ~63),
-      );
+      const size = Math.max(8192, Math.min(n, (this.rate[kind] || 200) * 10) & ~63);
+      let many = Math.min(n - from, 65535 * 64, size),
+        cost = many;
+      if (W) {
+        many = cost = 0;
+        while (from + many < n && many < 65535 * 64 && cost < size) cost += W[from + many++];
+      }
       u[1] = from;
       u[8] = many;
       d.queue.writeBuffer(this.buf[0], 0, p);
@@ -508,7 +893,7 @@ export class ChipSolver extends Solver {
       const t = performance.now();
       d.queue.submit([c.finish()]);
       await d.queue.onSubmittedWorkDone();
-      const r = many / Math.max(0.3, performance.now() - t);
+      const r = cost / Math.max(0.3, performance.now() - t);
       this.rate[kind] = this.rate[kind] ? Math.min(this.rate[kind] * 3, r) : r;
       from += many;
     }
@@ -528,6 +913,8 @@ export class ChipSolver extends Solver {
     this.chip.d.queue.writeBuffer(this.buf[b], 0, a);
   }
   async trace(pass) {
+    this.use(this.aim);
+    this.aimed[pass] = this.aim;
     await this.go('rayWork', { pass });
     if (pass) {
       this.passes[pass] = true;
@@ -609,11 +996,15 @@ if (
     asked = [],
     busy = false,
     moves = [],
+    spent = null, // milliseconds an edit takes, for the `<viewer>` note: taking it in (alter), tracing (rays), adding up (sum); nodes that started anew
+    rest = false,
     later = [];
   const send = async (s, id, extra, opts) => {
     s.on = extra.on || on;
+    const t = performance.now();
     await s.solve(daylight(extra.dir || dir), opts);
     const img = await s.picture();
+    if (extra.spent) extra.spent.sum = performance.now() - t;
     if (s === S) postMessage({ bake: id, img, passes: s.passes.length, ...extra }, [img.buffer]);
     if (s.old && !s.todo.length)
       for (let l = 0; l < s.old.length; l++)
@@ -641,13 +1032,38 @@ if (
     if (busy) return;
     busy = true;
     try {
-      while (S) {
-        while (moves.length) S.shift(moves.shift());
+      while (S && !rest) {
+        while (moves.length) {
+          const m = moves.shift();
+          if (!m.patch) {
+            S.shift(m);
+            continue;
+          }
+          try {
+            const t = performance.now();
+            S.alter(m.patch);
+            spent = {
+              alter: performance.now() - t,
+              rays: 0,
+              fresh: S.force.reduce((n, v) => n + v, 0),
+            };
+            fresh = true;
+          } catch (e) {
+            console.warn('light: laid out anew,', e.stack || e);
+            S.free();
+            S = null;
+            postMessage({ t: 'again', bake });
+            break;
+          }
+        }
+        if (!S) break;
         const s = S,
           id = bake;
         try {
           if (s.todo.length) {
+            const t = performance.now();
             await s.redo(s.todo.shift());
+            if (spent) spent.rays += performance.now() - t;
             if (!s.todo.length) {
               fresh = true;
               if (!moves.length && s.passes.length < passes) await send(s, id, { final: false });
@@ -676,7 +1092,10 @@ if (
             }
           } else if (fresh) {
             fresh = false;
-            await send(s, id, { final: true });
+            await send(s, id, { final: true, spent });
+            spent = null;
+          } else if (await s.refine()) {
+            if (!s.aimed.some((a, p) => p && a !== s.aim)) fresh = true;
           } else if (!(await ready(s))) break;
         } catch (e) {
           if (s === S) throw e;
@@ -708,6 +1127,11 @@ if (
       S = null;
       return;
     }
+    if (m.t === 'rest') {
+      rest = true;
+      return;
+    } /* kept light shows (`restore` in light.js): wait for the next edit */
+    rest = false;
     if (m.later) later = m.later;
     if (m.t === 'solve') {
       S?.free();
@@ -724,6 +1148,15 @@ if (
       } catch (e) {
         return postMessage({ t: 'fail', why: e.message });
       }
+    }
+    if (m.t === 'patch') {
+      if (!S) return postMessage({ t: 'again', bake: m.bake });
+      bake = m.bake;
+      dir = m.dir;
+      on = m.on;
+      sun = null;
+      asked = [];
+      moves.push({ patch: m.patch });
     }
     if (m.t === 'move') {
       bake = m.bake;

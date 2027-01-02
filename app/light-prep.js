@@ -6,10 +6,10 @@ const buffers = (o, out = []) => {
     for (const v of Object.values(o)) if (typeof v === 'object') buffers(v, out);
   return out;
 };
-onmessage = ({ data: { id, parts, budget, lamps } }) => {
+onmessage = ({ data: { id, parts, budget, lamps, more } }) => {
   try {
-    const { luv, sig, spots, data } = prepare(parts, budget, lamps);
-    postMessage({ id, luv, sig, spots, data }, [...new Set([...buffers(luv), ...buffers(data)])]);
+    const { data, ...rest } = prepare(parts, budget, lamps, more);
+    postMessage({ id, ...rest, data }, [...new Set([...buffers(rest), ...buffers(data)])]);
   } catch (e) {
     postMessage({ id, why: e.stack || String(e) });
   }

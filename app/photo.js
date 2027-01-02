@@ -348,7 +348,7 @@ export const stamp = (S, roof = '') =>
   ].join();
 // the soft light the live view shows now, once it is finished: photo rays may end on it. null while it is still being worked out
 async function softLight(S, wait) {
-  const ok = await Promise.race([S.soft.settled().then(() => true), pause(wait)]);
+  const ok = await Promise.race([S.settled().then(() => true), pause(wait)]);
   return ok && S.tex
     ? {
         id: `${S.house} ${S.baked?.h} ${S.lit}`,
