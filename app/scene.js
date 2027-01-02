@@ -23,6 +23,11 @@ export class Scene {
   mirror;
   /** @type {import('./pencil.js').Pencil} */
   pencil;
+  /** @type {{ since: number, img?: Uint16Array | null } | null} the first light of this house is not there yet; seconds so far, and what there is of it */
+  unlit;
+  veil = 1; // how much of the pencil drawing lies over the finished picture, 1 = nothing else shows
+  slow = false;
+  rise = 1; // strength of the spotlights while the first light of a house comes up
   /** @type {import('./foliage.js').Foliage} */
   brush;
   /** @type {import('./contact.js').Contact} */
@@ -39,7 +44,7 @@ export class Scene {
   upTo;
   /** @type {any} */
   gone;
-  /** @type {string | null} what Move has in hand */
+  /** @type {Set<string> | null} what Move has in hand, with all that stands on it */
   held;
   /** @type {any} */
   led;
@@ -343,8 +348,9 @@ export class Scene {
       this.expo = this.expo.map((v, i) => v * (this.goal[i] / v) ** (1 - Math.exp(-dt * 4)));
       this.dirty = true;
     }
+    this.veiling(dt);
     if (this.dirty) this.draw();
-    else if (this.mode === 'walk' && this.warmed && !this.fade && !this.pencilOn && !this.keys.size)
+    else if (this.mode === 'walk' && this.warmed && !this.fade && !this.veil && !this.keys.size)
       this.reflect(dt, t);
   }
   resize() {

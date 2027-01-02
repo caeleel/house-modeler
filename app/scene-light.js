@@ -70,7 +70,8 @@ export const softLight = /** @satisfies {ThisType<import('./scene.js').Scene>} *
     const show = b => {
         const old = this.tex;
         this.fade = null;
-        this.tex = this.gridTexture(b.img, b.width, b.height);
+        if (this.unlit) this.unlit.img = null;
+        /* belongs to another layout */ this.tex = this.gridTexture(b.img, b.width, b.height);
         this.baked = {
           ...kept,
           luv: b.luv,
@@ -116,6 +117,10 @@ export const softLight = /** @satisfies {ThisType<import('./scene.js').Scene>} *
   },
   // another picture of the light, over what shows now: at once, or softly, over some half a second
   showLight(img, soft) {
+    if (this.unlit) {
+      this.unlit.img = img;
+      return;
+    } // kept back until all of it is there (`veiling`)
     const I = this.tex.image,
       doors = [...(this.dyn?.values() || [])];
     if (soft && doors.some(d => d.going)) {
@@ -152,7 +157,7 @@ export const softLight = /** @satisfies {ThisType<import('./scene.js').Scene>} *
   },
   fading(dt) {
     const { from, to } = this.fade,
-      t = (this.fade.t += dt / 0.6);
+      t = (this.fade.t += dt / (this.slow ? 1.2 : 0.6));
     if (t >= 1) return this.showLight(to);
     const q = t * t * (3 - 2 * t),
       d = this.tex.image.data;
@@ -164,6 +169,8 @@ export const softLight = /** @satisfies {ThisType<import('./scene.js').Scene>} *
   // finished light, all of it showing: for pictures and photos
   async settled() {
     await this.soft.settled();
+    if (this.unlit) this.reveal();
+    if (this.rise < 1) this.raise(1);
     if (this.fade) this.showLight(this.fade.to);
   },
   // doors have moved, nothing else: their pieces take their grids along, and only light that passes there is worked out again. `first` = how they stood when the grids were laid out, `stand` = at the last light

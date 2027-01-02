@@ -210,6 +210,7 @@ const own = () =>
       'history.js',
       'estimate.js',
       'move.js',
+      'riders.js',
       'pencil.js',
       'plants.js',
       'foliage.js',

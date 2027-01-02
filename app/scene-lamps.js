@@ -145,8 +145,7 @@ export const lamps = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
         }
         const s = l.spot;
         if (s) {
-          s.intensity = Math.PI * l.r * l.r * (on[i] ? 1 : 0);
-          s.fill.intensity = s.intensity * 0.14;
+          s.userData.full = Math.PI * l.r * l.r * (on[i] ? 1 : 0);
           if (l.rgb) {
             s.color.setRGB(...l.rgb.map((v, k) => v * t[k]));
             s.fill.color.copy(s.color);
@@ -159,6 +158,7 @@ export const lamps = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
         }
       },
     );
+    this.raise();
     for (const p of this.model.paddles || []) {
       const m = p.led && this.mats?.get(p.led);
       if (!m) continue;
@@ -175,6 +175,14 @@ export const lamps = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
     /* the light bars on touch dimmers */ this.tip();
     this.dirty = true;
     this.onLamps?.();
+  },
+  raise(to = this.rise) {
+    this.rise = to;
+    for (const { spot: s } of this.model.lamps)
+      if (s) {
+        s.intensity = (s.userData.full || 0) * to;
+        s.fill.intensity = s.intensity * 0.14;
+      }
   },
   // paddles that tip are in the model twice, on and off: `tipped` = the materials of those that do not show now
   tip() {

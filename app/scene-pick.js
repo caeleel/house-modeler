@@ -86,7 +86,7 @@ export const picking = /** @satisfies {ThisType<import('./scene.js').Scene>} */ 
     )[0];
     return h ? { part: h.object.userData.part, at: H(h.point) } : null;
   },
-  // ---- for the move tool (move.js). held: the id of the thing in the user's hand, which nothing else should run into
+  // ---- for the move tool (move.js). held: the ids of what is in the user's hand, which nothing else should run into
   viewKey() {
     const c = this.active;
     c.updateMatrixWorld();
@@ -128,13 +128,13 @@ export const picking = /** @satisfies {ThisType<import('./scene.js').Scene>} */ 
           r = Math.max(r, Math.hypot(p.pos[i] - at[0], p.pos[i + 1] - at[1]));
     return r;
   },
-  // shows it elsewhere before the model is built again: from = where it was built, to, both [x, y, z]; deg = how far it is turned from there
-  carry(id, from, to, deg) {
+  // shows things elsewhere before the model is built again, all moved and turned as one: from = where the first was built, to, both [x, y, z]; deg = how far it is turned from there
+  carry(ids, from, to, deg) {
     const a = (deg * Math.PI) / 180,
       O = T(from).applyAxisAngle(new THREE.Vector3(0, 1, 0), a),
       P = T(to).sub(O);
     for (const m of this.root.children)
-      if (isOf(m, id)) {
+      if (isOf(m, ids)) {
         m.rotation.y = a;
         m.position.copy(P);
       }

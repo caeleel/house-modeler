@@ -1324,12 +1324,24 @@ header .right {
   right: 18px;
   bottom: 18px;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #000;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95))
+    drop-shadow(0 0 5px rgba(255, 255, 255, 0.7)); /* seen on a dark wall too */
+  pointer-events: none;
+}
+#lightring[hidden] {
+  display: none;
+}
+#lightring .ring {
   width: 18px;
   height: 18px;
   border-width: 2px;
-  border-color: #fff rgba(20, 24, 21, 0.35) rgba(20, 24, 21, 0.35); /* seen on a white wall too */
-  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.6));
-  pointer-events: none;
+  border-color: #000 rgba(0, 0, 0, 0.2) rgba(0, 0, 0, 0.2);
   animation-duration: 2.6s;
 }
 #work.clean #lightring,

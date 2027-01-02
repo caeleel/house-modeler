@@ -581,8 +581,8 @@ function dim({ house, id, level, kelvin }) {
   return { lights: all };
 }
 
-// things the user put in from the Library, moved or took away: placed.json, a list in the order they were added. No id = a new one
-function place({ house, item, remove }) {
+// things the user put in from the Library, moved or took away: placed.json, a list in the order they were added. No id = a new one. items: several moved at once, as a table with what stands on it, in one write, so that Undo takes it as one step; those no longer there are left out
+function place({ house, item, items, remove }) {
   const f = path.join(dirOf(house), 'placed.json'),
     all = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [],
     bad = m => {
@@ -597,42 +597,54 @@ function place({ house, item, remove }) {
     save(f, all);
     return { item };
   }
-  const { id, name, asset, at, z, turn = 0, when } = item || {};
-  if (
-    when !== undefined &&
-    !(
-      when &&
-      typeof when === 'object' &&
-      Object.entries(when).length === 1 &&
-      Object.entries(when)[0].every(str)
+  const put = item => {
+    const { id, name, asset, at, z, turn = 0, when } = item || {};
+    if (
+      when !== undefined &&
+      !(
+        when &&
+        typeof when === 'object' &&
+        Object.entries(when).length === 1 &&
+        Object.entries(when)[0].every(str)
+      )
     )
-  )
-    bad('bad request');
-  if (
-    !/^[a-z0-9-]{1,60}$/.test(asset || '') ||
-    !Array.isArray(at) ||
-    at.length !== 2 ||
-    ![...at, z, turn].every(num) ||
-    !str(id ?? name)
-  )
-    bad('bad request');
-  let own = id;
-  if (!own) for (let n = 1; !own || all.some(p => p.id === own); n++) own = `${name.trim()} ${n}`;
-  const r = v => +v.toFixed(3),
-    next = {
-      id: own,
-      asset,
-      at: at.map(r),
-      z: r(z),
-      turn: r(((turn % 360) + 360) % 360),
-      ...(when && { when }),
-    },
-    i = all.findIndex(p => p.id === own);
-  if (i < 0) {
-    if (all.length >= 1000)
-      bad('that is a lot of things; ask Claude to put them in the code instead');
-    all.push(next);
-  } else all[i] = { ...all[i], ...next };
+      bad('bad request');
+    if (
+      !/^[a-z0-9-]{1,60}$/.test(asset || '') ||
+      !Array.isArray(at) ||
+      at.length !== 2 ||
+      ![...at, z, turn].every(num) ||
+      !str(id ?? name)
+    )
+      bad('bad request');
+    let own = id;
+    if (!own) for (let n = 1; !own || all.some(p => p.id === own); n++) own = `${name.trim()} ${n}`;
+    const r = v => +v.toFixed(3),
+      next = {
+        id: own,
+        asset,
+        at: at.map(r),
+        z: r(z),
+        turn: r(((turn % 360) + 360) % 360),
+        ...(when && { when }),
+      },
+      i = all.findIndex(p => p.id === own);
+    if (i < 0) {
+      if (all.length >= 1000)
+        bad('that is a lot of things; ask Claude to put them in the code instead');
+      all.push(next);
+    } else all[i] = { ...all[i], ...next };
+    return next;
+  };
+  if (items !== undefined) {
+    if (!Array.isArray(items) || !items.length || items.length > 1000) bad('bad request');
+    const [first, ...rest] = items,
+      there = new Set(all.map(p => p.id)),
+      next = [first, ...rest.filter(p => there.has(p?.id))].map(put);
+    save(f, all);
+    return { items: next };
+  }
+  const next = put(item);
   save(f, all);
   return { item: next };
 }

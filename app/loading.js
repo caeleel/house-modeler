@@ -1,4 +1,4 @@
-// What one sees while waiting (user): a plain screen with the name of the house until the first picture of it stands, instead of a page full of buttons and nothing else; then a small white ring turning slowly in the corner of the view for as long as the light is still being worked out.
+// What one sees while waiting (user): a plain screen with the name of the house until the first picture of it stands, instead of a page full of buttons and nothing else; then a small black ring turning slowly in the corner of the view, with "Loading lights..." beside it, for as long as the light is still being worked out.
 // Bundles have a screen of their own (share.js).
 const $ = /** @type {(id: string) => any} */ (id => document.getElementById(id)),
   frame = () =>

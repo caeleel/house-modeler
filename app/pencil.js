@@ -1,27 +1,31 @@
 // The pencil view: the finished picture of a frame is drawn once more as if by hand, with graphite on paper. It needs only that picture and how far away each point is (its depth), so the house itself is not drawn a second time.
 // Outlines: over a flat surface 1 / distance changes evenly from pixel to pixel, so where it bends is a corner and where it jumps an edge. Shade: soft graphite, darker where the picture is, with a little hatching in the darkest places that lies on the surfaces (it stays put as one walks).
 // Plants (marked in the picture's alpha, `mark` in plants.js) are loose soft clumps with a faint outline and a few leaves drawn here and there: a line around each leaf made them dark and busy (user, who also wants a clean drawing with only a little hatching).
+// A house is also shown like this while its first light is being worked out, and then fades into the lit view (user; `veiling` in scene-looks.js).
 // It is turned on in View options; there is no key for it (user). It is not kept after a reload, and guests of a bundle see it when the host turns it on.
 import * as THREE from 'three';
 import { mark } from './plants.js';
 // First pass. x: 1 / distance, with gaps under some 3 pixels wide closed: a joint between two doors is narrower than a pixel, so its depth is hit on one pixel and missed on the next, which gave dashed lines. y: how deep such a gap is here, z: how much darker than on both sides
 export const TONE =
   'float tone(vec3 c) { c = max(c, 0.) * expo; return sqrt(1. - exp(-2.2 * dot(c, vec3(.2126, .7152, .0722)))); }';
+// How finely 1 / distance is known: depth comes in steps. On a wall 100 feet away they are nearly as large as the bends that count as an edge, and without leaving them out it flickers all over as one moves
+const STEP = 'float grit() { return 6e-8 / near; }';
 export const CLOSE = `
 uniform highp sampler2D shade, depth; uniform vec2 cells, lens; uniform float near, far, expo; varying vec2 at;
 float inv(vec2 u) { return (far - texture2D(depth, u).r * (far - near)) / (near * far); }
 ${TONE}
 float light(vec2 u) { return tone(textureLod(shade, u, 0.).rgb); }
+${STEP}
 // a shallow gap, as where one sees only the side of a joint at a slant: the surfaces on both sides run on in the same direction, and the pixel lies behind both. d = 2 pixels; answers where the surface would be
-float level(vec2 d, float w, float k) { float a = inv(at - d), b = inv(at + d), p = a - inv(at - d * 1.5), q = inv(at + d * 1.5) - b, l = a + 2. * p, r = b - 2. * q; return abs(p - q) < .12 * k && abs(l - r) < 8. * k && w < (a + b) * .5 - .04 * k ? min(l, r) : 0.; } // the last test: not on a rounded surface
+float level(vec2 d, float w, float k) { float a = inv(at - d), b = inv(at + d), p = a - inv(at - d * 1.5), q = inv(at + d * 1.5) - b, l = a + 2. * p, r = b - 2. * q; return abs(p - q) < .12 * k && abs(l - r) < 8. * k && w < (a + b) * .5 - .04 * k - 5. * grit() ? min(l, r) : 0.; } // the last test: not on a rounded surface
 void main() {
   vec2 t = 2. / cells, x = vec2(t.x, 0.), y = vec2(0., t.y); float w = inv(at), k = w * 2. * lens.y / cells.y, side = max(min(inv(at + x), inv(at - x)), min(inv(at + y), inv(at - y))), gap = smoothstep(2.2, 3., (side - w) / k); // the corner of a room gives 2 at most
-  float a = level(x, w, k), b = level(y, w, k), c = max(a, b); if (c > w + .04 * k) { side = c; gap = 1.; }
+  float a = level(x, w, k), b = level(y, w, k), c = max(a, b); if (c > w + .04 * k + 5. * grit()) { side = c; gap = 1.; }
   float l = light(at), dim = max(min(light(at + x), light(at - x)), min(light(at + y), light(at - y))) - l;
   gl_FragColor = vec4(mix(w, side, gap), gap, max(dim, 0.), 1.);
 }`;
 export const FRAG = `
-uniform highp sampler2D shade, depth, closed; uniform vec2 size, cells, lens; /* size of the drawing and of the picture under it */ uniform float near, far, expo, px; uniform vec3 eye; uniform mat3 turn; varying vec2 at;
+uniform highp sampler2D shade, depth, closed; uniform vec2 size, cells, lens; /* size of the drawing and of the picture under it */ uniform float near, far, expo, px, amount; uniform vec3 eye; uniform mat3 turn; varying vec2 at;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y); }
 float inv(vec2 u) { return texture2D(closed, u).r; } // 1 / distance
@@ -30,13 +34,14 @@ ${TONE}
 float light(vec2 u) { return tone(textureLod(shade, u, 0.).rgb); }
 float leafy(float a) { return clamp((1. - a) / .7, 0., 1.); } // share of leaves
 vec2 mid(vec2 u) { return (clamp(floor(u * cells), vec2(3.), cells - 4.) + .5) / cells; } // depth is only true in the middle of a pixel: read in between, flat walls get steps
+${STEP}
 // how strongly an outline runs through u; r = half its width in pixels
 vec2 edges(vec2 u, float r) { // x: from the shapes, y: from the picture
 
   vec2 s = max(vec2(1.), floor(r * cells / size + .5)) / cells, o = mid(u); float w = inv(o), k = w * s.y * 2. * lens.y, e = 0.;
   e = max(e, abs(inv(o + vec2(s.x, 0.)) + inv(o - vec2(s.x, 0.)) - 2. * w)); e = max(e, abs(inv(o + vec2(0., s.y)) + inv(o - vec2(0., s.y)) - 2. * w));
   e = max(e, .7 * abs(inv(o + s) + inv(o - s) - 2. * w)); e = max(e, .7 * abs(inv(o + vec2(s.x, -s.y)) + inv(o - vec2(s.x, -s.y)) - 2. * w));
-  float shape = smoothstep(.35, 1.1, e / k) * mix(1., .45, smoothstep(25., 90., 1. / w)); // what is far off gets lighter lines
+  float shape = smoothstep(.35, 1.1, max(0., e - 6. * grit()) / k) * mix(1., .45, smoothstep(25., 90., 1. / w)); // what is far off gets lighter lines
   float l = light(u), n = light(u + vec2(0., s.y)), z = light(u - vec2(0., s.y)), g = light(u + vec2(s.x, 0.)), v = light(u - vec2(s.x, 0.));
   float step1 = max(abs(g - v), abs(n - z)), slit = max(g + v, n + z) - 2. * l; // and where the picture changes on a flat surface: the edge of a tile or a shadow, and thin dark joints, as between cabinet doors
   return vec2(shape, max(.4 * smoothstep(.12, .35, step1), .8 * smoothstep(.035, .13, slit)));
@@ -91,7 +96,7 @@ void main() {
   vec2 lay = mat2(.75, .66, -.66, .75) * f; float side = noise(lay / vec2(2.6, 46.)) * .6 + noise(lay / vec2(7., 90.) + 5.) * .4; // the broad side of the lead leaves a faint direction in the shade
   float soft = mix(dark * (.2 + .42 * dark), mass * .62, plant) * (.72 + .56 * side) * (.72 + .56 * (1. - grain));
   line *= smoothstep(-.12, .5, line + .4 + .25 * shine.y - grain); float lead = 1. - (1. - soft) * (1. - s * smoothstep(-.1, .5, s + .45 - grain)); lead = max(max(line, lead), shine.y * (1. - (1. - line) * (1. - lead))); lead = clamp(lead, 0., 1.);
-  vec3 paper = vec3(.968, .957, .93) * (.975 + .04 * grain); gl_FragColor = vec4(mix(paper, vec3(.16, .16, .18), lead * .92), 1.);
+  vec3 paper = vec3(.968, .957, .93) * (.975 + .04 * grain); gl_FragColor = vec4(mix(paper, vec3(.16, .16, .18), lead * .92), amount);
 }`;
 
 const VERT = 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -109,27 +114,41 @@ export class Pencil {
       far: v(2000),
       expo: v(1),
       px: v(1),
+      amount: v(1),
       eye: v(new THREE.Vector3()),
       turn: v(new THREE.Matrix3()),
     };
-    const { shade, depth, cells, lens, near, far, expo } = this.u,
-      pass = (uniforms, fragmentShader) =>
-        new THREE.ShaderMaterial({
-          uniforms,
-          vertexShader: VERT,
-          fragmentShader,
-          depthTest: false,
-          depthWrite: false,
-          toneMapped: false,
-          blending: THREE.NoBlending,
-        });
-    this.close = pass({ shade, depth, cells, lens, near, far, expo }, CLOSE);
-    this.pen = pass(this.u, FRAG);
+    const { shade, depth, cells, lens, near, far, expo } = this.u;
+    this.close = this.pass({ shade, depth, cells, lens, near, far, expo }, CLOSE);
+    this.pen = this.pass(this.u, FRAG);
+    this.pen.transparent = true;
+    this.pen.blending = THREE.NormalBlending;
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.pen);
     this.sheet.frustumCulled = false;
     this.scene = new THREE.Scene();
     this.scene.add(this.sheet);
     this.cam = new THREE.Camera();
+  }
+  pass(uniforms, fragmentShader) {
+    return new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader: VERT,
+      fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      blending: THREE.NoBlending,
+    });
+  }
+  // one pass over the whole picture, into `to` or onto the screen
+  over(R, material, to) {
+    this.sheet.material = material;
+    try {
+      R.setRenderTarget(to);
+      R.render(this.scene, this.cam);
+    } finally {
+      R.setRenderTarget(null);
+    }
   }
   // the picture under the drawing: at most some 2.5 million pixels, which is plenty for tones and lines this wide
   target(R) {
@@ -156,12 +175,11 @@ export class Pencil {
     });
     return this.rt;
   }
-  // leaves: the materials of leaves; lines: what lies over the house (the outline of the selection, the wiring), which stays as it is
-  draw(R, scene, cam, lines, leaves) {
+  // the picture and how far away each point is, for the drawing. leaves: the materials of leaves; lines: what lies over the house (the outline of the selection, the wiring), which stays as it is
+  take(R, scene, cam, lines, leaves) {
     const rt = this.target(R),
       u = this.u,
-      seen = lines.visible,
-      clear = R.autoClear;
+      seen = lines.visible;
     lines.visible = false;
     mark.value = 1;
     for (const o of leaves) o.alphaToCoverage = false;
@@ -186,17 +204,21 @@ export class Pencil {
     cam.getWorldPosition(u.eye.value);
     u.turn.value.setFromMatrix4(cam.matrixWorld);
     u.closed.value = null;
-    this.sheet.material = this.close;
-    try {
-      R.setRenderTarget(this.flat);
-      R.render(this.scene, this.cam);
-    } finally {
-      R.setRenderTarget(null);
-      this.sheet.material = this.pen;
-    }
+    this.over(R, this.close, this.flat);
     u.closed.value = this.flat.texture;
-    R.render(this.scene, this.cam);
-    if (seen) {
+  }
+  // amount: 1 = only the drawing, less = over the picture that is already there
+  draw(R, scene, cam, lines, leaves, amount = 1) {
+    const clear = R.autoClear;
+    this.take(R, scene, cam, lines, leaves);
+    this.u.amount.value = amount;
+    R.autoClear = amount >= 1;
+    try {
+      this.over(R, this.pen, null);
+    } finally {
+      R.autoClear = clear;
+    }
+    if (lines.visible) {
       R.autoClear = false;
       try {
         R.render(lines, cam);

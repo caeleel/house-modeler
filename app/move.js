@@ -1,5 +1,6 @@
 // Moving and turning a thing the user has put in (placed.json). Move: first a spot on the thing to hold it by, then where that spot goes; both catch corners, middles, centers and edges, with the same aim as the ruler (measure.js). By hand, without catching anything: two arms and an arc between them, shown as long as the thing is selected. An arm drags it along the house's x or y, the arc turns it.
 // The thing's own pieces move on the screen (`carry` in scene-pick.js); the file is written once, when it is put down or the handle let go, and the model is then built anew.
+// What stands on it goes along (user; riders.js): found when it is first moved, from the model as it was built, and written in the same step, so one Undo puts all of it back.
 // It keeps its height, unless held by its foot; small or hanging things held just anywhere stand (or hang) where one points. Shift keeps the move in line with the house or the thing; Tab locks the direction it is going in, as in Rhino, until the next Tab (user). The arms and the arc are the user's wish; the arc turns in whole degrees, with Shift in quarter turns.
 import { exact } from './units.js';
 import { alongLine, caught, guide, onLine, BLUE } from './measure.js';
@@ -26,12 +27,14 @@ export class Mover {
   /** @type {any} */
   save;
   /** @type {any} */
+  riders;
+  /** @type {any} */
   hang;
   /** @type {any} */
   room;
   /** @type {any} */
   idle;
-  // scene(): the 3D view; redraw(); tell(text or null, stage): the line at the top; save(new item, old item, house): a promise; house(): the open one; room(item), hang(item): how much room its foot needs, how far it hangs below the ceiling (0 = it stands); idle(): nothing else has the pointer
+  // scene(): the 3D view; redraw(); tell(text or null, stage): the line at the top; save(new entries, old entries, house): a promise, the thing itself first, then what stands on it; riders(item): the entries of what stands on it; house(): the open one; room(item), hang(item): how much room its foot needs, how far it hangs below the ceiling (0 = it stands); idle(): nothing else has the pointer
   constructor(o) {
     Object.assign(this, o);
     this.item = this.at = this.grip = this.stage = this.lock = null;
@@ -55,6 +58,7 @@ export class Mover {
       this.cancel();
     }
     this.item = this.saved = item;
+    this.load = null;
     this.h = this.house();
     if (!same) this.g = this.hot = null;
     if (!item) {
@@ -81,8 +85,31 @@ export class Mover {
   pose(at, turn) {
     this.at = at;
     this.turn = turn;
-    this.scene().carry(this.item.id, this.home.at, at, turn - this.home.turn);
+    this.scene().carry(this.ids(), this.home.at, at, turn - this.home.turn);
     this.redraw();
+  }
+  // what stands on it: `load` = their entries as the model was built, which is where `home` is
+  ids() {
+    this.load ||= this.riders(this.item);
+    return new Set([this.item.id, ...this.load.map(p => p.id)]);
+  }
+  // the entry p of the thing, and with it those of what stands on it, where they are when it is there
+  all(p) {
+    this.ids();
+    const { at, turn } = this.home,
+      by = (p.turn || 0) - turn;
+    return [
+      p,
+      ...this.load.map(q => {
+        const d = rot([q.at[0] - at[0], q.at[1] - at[1]], by);
+        return {
+          ...q,
+          at: [p.at[0] + d[0], p.at[1] + d[1]],
+          z: q.z + p.z - at[2],
+          turn: norm((q.turn || 0) + by),
+        };
+      }),
+    ];
   }
   start() {
     if (!this.item) return;
@@ -126,7 +153,7 @@ export class Mover {
       z: this.at[2],
       turn: norm(this.turn),
     });
-    this.save(next, saved, this.h).catch(() => {
+    this.save(this.all(next), this.all(saved), this.h).catch(() => {
       if (this.item === item && this.saved === next) {
         this.saved = saved;
         if (!this.stage) this.put(saved);
@@ -157,7 +184,7 @@ export class Mover {
       return;
     }
     if (this.stage !== 'carry') return;
-    const b = S.spot(nx, ny, null, item.id),
+    const b = S.spot(nx, ny, null, this.ids()),
       g = [...rot(this.grip, this.turn), this.grip[2]],
       z0 = this.from.at[2],
       hang = this.hang(item),
@@ -206,7 +233,7 @@ export class Mover {
     const S = this.scene(),
       { o, d } = S.ray(nx, ny),
       t = (z - o[2]) / d[2],
-      h = S.struck(nx, ny, this.item.id),
+      h = S.struck(nx, ny, this.ids()),
       ok = Number.isFinite(t) && t > 0.05 && t < 300;
     if (h && (!ok || (h.far < t && Math.abs(h.n[2]) < 0.7))) return h.p.slice(0, 2);
     return ok ? [o[0] + d[0] * t, o[1] + d[1] * t] : null;
@@ -222,7 +249,7 @@ export class Mover {
       this.from = { at: [...this.at], turn: this.turn };
       this.stage = 'carry';
       this.b = null;
-      this.scene().held = this.item.id;
+      this.scene().held = this.ids();
       this.tell('carry', this.item);
       this.redraw();
       return;

@@ -117,19 +117,23 @@ export async function hold() {
     await busy;
     const now = await api(`/api/house?id=${h}`),
       gone = S.gone || new Set(),
-      rest = l => JSON.stringify(l.filter(p => p.id !== id && !gone.has(p.id))),
-      at = id && now.placed?.find(p => p.id === id),
-      q = mover.saved;
+      moved = id ? mover.all(mover.saved) : [],
+      own = new Set(moved.map(p => p.id)),
+      rest = l => JSON.stringify(l.filter(p => !own.has(p.id) && !gone.has(p.id)));
     if (want !== version) return; /* a newer one is on its way here */
-    const same =
-      at &&
-      q &&
-      Math.hypot(at.at[0] - q.at[0], at.at[1] - q.at[1], at.z - q.z) < 0.002 &&
-      Math.abs((at.turn || 0) - (q.turn || 0)) < 0.01;
+    const same = moved.every(q => {
+      const at = now.placed.find(p => p.id === q.id),
+        turn = at && Math.abs((at.turn || 0) - (q.turn || 0));
+      return (
+        at &&
+        Math.hypot(at.at[0] - q.at[0], at.at[1] - q.at[1], at.z - q.z) < 0.002 &&
+        Math.min(turn, 360 - turn) < 0.01
+      );
+    });
     if (
       on() &&
       mover.item?.id === id &&
-      (!id || same) &&
+      same &&
       !now.placed.some(p => gone.has(p.id)) &&
       rest(now.placed) === rest(model.placed) &&
       ['decisions', 'colors', 'sheets', 'files'].every(

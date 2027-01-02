@@ -253,6 +253,9 @@ export const building = /** @satisfies {ThisType<import('./scene.js').Scene>} */
       this.expo = null;
       this.baked = null;
       this.wantLight = null;
+      this.unlit = { since: 0 };
+      this.veil = 1;
+      this.rise = 0;
     }
     const same = house === this.house,
       spare = new Map(),

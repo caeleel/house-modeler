@@ -112,7 +112,9 @@ export const walking = /** @satisfies {ThisType<import('./scene.js').Scene>} */ 
   },
   push(x, y, z, r = 0.55) {
     const all = [
-      ...this.firm().filter(s => !this.held || s.on !== `asset ${this.held}`),
+      ...this.firm().filter(
+        s => !(this.held && s.on?.startsWith('asset ') && this.held.has(s.on.slice(6))),
+      ),
       ...(this.through ? [] : this.leaves()),
     ];
     for (let it = 0; it < 2; it++)

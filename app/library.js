@@ -1,6 +1,7 @@
 // The Library: pick something, click where it goes. What the user puts in is kept in the house's placed.json; things in the house's code are Claude's to move
 import { $, house, S, P, say, in3d, lib, info, model, api, put } from './state.js';
 import { Mover } from './move.js';
+import { ridersOf } from './riders.js';
 import { product } from './paint.js';
 import { selbar } from './selected.js';
 import { noting } from './pins.js';
@@ -15,6 +16,12 @@ export const mover = new Mover({
   redraw: () => ink(),
   room: p => assetOf(p.asset)?.r ?? 0.5,
   hang: p => hangOf(p) || 0,
+  riders: p =>
+    ridersOf(
+      model,
+      model.placed.filter(q => !S.gone?.has(q.id)),
+      p.id,
+    ),
   idle: () =>
     in3d() &&
     S.sel.length === 1 &&
@@ -35,12 +42,12 @@ export const mover = new Mover({
     );
     $('pturn').hidden = t === 'grab';
   },
-  save: (item, was, h) =>
-    send({ house: h, item })
+  save: (items, was, h) =>
+    send({ house: h, items })
       .then(() =>
-        say(`Moved ${item.id}.`, 'Put it back', () => {
-          const p = send({ house: h, item: was });
-          if (h === house) mover.put(was);
+        say(`Moved ${named(items)}.`, 'Put it back', () => {
+          const p = send({ house: h, items: was });
+          if (h === house) mover.put(was[0]);
           return p.catch(e => say(`Could not put it back: ${e.message}`));
         }),
       )
@@ -49,6 +56,10 @@ export const mover = new Mover({
         throw e;
       }),
 });
+const named = l =>
+  l.length < 2
+    ? l[0].id
+    : `${l[0].id} and ${l.length > 2 ? `${l.length - 1} things` : l[1].id} on it`;
 export const hint = (t, more) => {
     $('placing').hidden = !t;
     $('stage').classList.toggle('placing', !!t);

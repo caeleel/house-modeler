@@ -9,10 +9,22 @@ import { daylight } from './light-core.js';
 import { fill } from './shading.js';
 
 export const looks = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
-  // the finished picture, or a pencil drawing of it (pencil.js)
-  paint(cam, pencil = this.pencilOn) {
+  // the finished picture, or a pencil drawing of it (pencil.js), or the drawing over the picture while one fades into the other (pencil between 0 and 1)
+  paint(cam, pencil = this.veil) {
+    if (pencil < 1) this.paintLit(cam);
+    if (pencil > 0)
+      (this.pencil ||= new Pencil()).draw(
+        this.R,
+        this.scene,
+        cam,
+        this.lines,
+        [...this.mats.values()].filter(o => o.alphaToCoverage),
+        pencil,
+      );
+  },
+  paintLit(cam) {
     mir.mirrorOn.value = 0;
-    const floors = pencil ? [] : this.root.children.filter(m => m.material?.userData.polished);
+    const floors = this.root.children.filter(m => m.material?.userData.polished);
     if (floors.length)
       (this.mirror ||= new Mirror()).draw(
         this.R,
@@ -23,12 +35,8 @@ export const looks = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
         this.root.children.filter(m => m.userData.part?.kind === 'wall' && !m.material.transparent),
         this.root.children,
       );
-    const by = pencil
-      ? (this.pencil ||= new Pencil())
-      : this.foliageOn
-        ? (this.brush ||= new Foliage())
-        : null;
-    const shade = this.contactOn && !pencil && (this.contact ||= new Contact());
+    const by = this.foliageOn ? (this.brush ||= new Foliage()) : null;
+    const shade = this.contactOn && (this.contact ||= new Contact());
     shade && shade.ready(this.R, this.scene, this.root, cam);
     try {
       if (by)
@@ -86,9 +94,37 @@ export const looks = /** @satisfies {ThisType<import('./scene.js').Scene>} */ ({
     this.R.shadowMap.needsUpdate = true;
     this.dirty = true;
   },
+  // From the pencil drawing to the lit view and back, softly (user). `unlit`: the first light of this house is still being worked out, so one sees the drawing until it is whole, its patterns and lamps too, or a minute has passed. Its light is kept back meanwhile and then comes up along with the color: seen as it came in, the drawing first got its shade and only then the color (user)
+  veiling(dt) {
+    if (this.unlit) {
+      this.unlit.since += dt;
+      const { soft } = this,
+        whole = soft.whole && !soft.waiting && !!this.baked && this.warmed && !this.loading.size;
+      if (!whole && this.unlit.since < 60) return;
+      this.reveal();
+    }
+    if (this.rise < 1) {
+      this.raise(Math.min(1, this.rise + dt / 1.2));
+      this.dirty = true;
+    }
+    const to = this.pencilOn ? 1 : 0;
+    if (this.veil === to) {
+      if (!this.fade && this.rise === 1) this.slow = false;
+      return;
+    }
+    const by = dt / (this.slow ? 1.2 : 0.4);
+    this.veil = Math.abs(to - this.veil) <= by ? to : this.veil + Math.sign(to - this.veil) * by;
+    if (this.veil === 0) this.pencil?.dispose();
+    this.dirty = true;
+  },
+  reveal() {
+    const { img } = this.unlit;
+    this.unlit = null;
+    this.slow = true;
+    if (img) this.showLight(img, true);
+  },
   setPencil(on) {
     this.pencilOn = !!on;
-    if (!on) this.pencil?.dispose();
     this.dirty = true;
   },
   // the X-ray view (xray.js) in place of the normal one

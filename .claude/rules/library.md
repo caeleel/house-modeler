@@ -2,7 +2,7 @@
 paths:
   - 'houses/*/placed.json'
   - 'kit/assets/**'
-  - 'app/{staging,move}.js'
+  - 'app/{staging,move,riders}.js'
 ---
 
 # Staging, moving things, asset library
@@ -16,6 +16,7 @@ Give every new hanging or wall lamp one.
 
 **Moving things.** What is in `placed.json` is moved and turned in the view with the ruler's aim (`app/move.js`, `aim3` in `app/measure.js`) (user).
 There is no Turn button beside Move and no key for turning (user).
+What stands on a thing goes along when the user moves or turns it (`app/riders.js`), but only what is in `placed.json`: things drawn in the code stay, so put loose things on movable furniture there.
 Things that should move as one (two tables joined) are one asset.
 
 **Asset library.** The Library button (book) in Walk and Overview shows what is in `kit/assets/index.js`; the user clicks one, then the spot where it goes, and can later select it to move, turn or remove it.

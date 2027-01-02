@@ -3,7 +3,10 @@ import * as THREE from 'three';
 
 export const EYE = 5.3,
   REACH = 30; /* how far away a door's pull can be clicked */
-export const isOf = (m, id) => m.userData.part?.kind === 'asset' && m.userData.part.id === id,
+// id: of one thing of the user's, or a Set of several
+export const isOf = (m, id) =>
+    m.userData.part?.kind === 'asset' &&
+    (id instanceof Set ? id.has(m.userData.part.id) : m.userData.part.id === id),
   T = p => new THREE.Vector3(p[0], p[2], -p[1]),
   H = v => [v.x, -v.z, v.y],
   LIFT = 8,
